@@ -143,6 +143,8 @@ import { DocumentosGeneralesModule } from './documentos_generales/documentos_gen
 import { DocumentoGeneral } from './documentos_generales/entities/documento_general.entity';
 import { PacienteDocumentosModule } from './paciente_documentos/paciente_documentos.module';
 import { PacienteDocumento } from './paciente_documentos/entities/paciente_documento.entity';
+import { OdontogramaModule } from './odontograma/odontograma.module';
+import { Odontograma } from './odontograma/entities/odontograma.entity';
 
 @Module({
   imports: [
@@ -225,6 +227,7 @@ import { PacienteDocumento } from './paciente_documentos/entities/paciente_docum
         EstudioComplementario,
         DocumentoGeneral,
         PacienteDocumento,
+        Odontograma,
       ],
       synchronize: false,
     }),
@@ -291,6 +294,7 @@ import { PacienteDocumento } from './paciente_documentos/entities/paciente_docum
     EstudiosComplementariosModule,
     DocumentosGeneralesModule,
     PacienteDocumentosModule,
+    OdontogramaModule,
     StorageModule,
     DatabaseRestoreModule,
   ],

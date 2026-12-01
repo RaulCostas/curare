@@ -11,16 +11,17 @@ import PacienteImagenesTab from './PacienteImagenesTab';
 import PacienteEstudiosComplementariosTab from './PacienteEstudiosComplementariosTab';
 import PropuestasList from './PropuestasList';
 import PacienteRecetarioTab from './PacienteRecetarioTab';
+import PacienteTabOdontograma from './PacienteTabOdontograma';
 import PacienteTabInformes from './PacienteTabInformes';
 import PacienteTabConsentimientos from './PacienteTabConsentimientos';
 import PacienteTabDocumentos from './PacienteTabDocumentos';
 import { formatCurrency } from '../utils/formatters';
 import {
     User, Calendar, FileText, CreditCard, Image as ImageIcon, ClipboardList,
-    ArrowLeft, Edit, Activity, Heart, CheckCircle, PlusSquare, FileCheck, Files
+    ArrowLeft, Edit, Activity, Heart, CheckCircle, PlusSquare, FileCheck, Files, Sparkles
 } from 'lucide-react';
 
-type TabType = 'ficha-medica' | 'citas' | 'presupuestos' | 'historia-clinica' | 'pagos' | 'imagenes' | 'estudios-complementarios' | 'propuestas' | 'recetario' | 'informes' | 'consentimientos' | 'documentos';
+type TabType = 'ficha-medica' | 'citas' | 'presupuestos' | 'historia-clinica' | 'pagos' | 'imagenes' | 'estudios-complementarios' | 'propuestas' | 'recetario' | 'odontograma' | 'informes' | 'consentimientos' | 'documentos';
 
 const PacientePerfilView: React.FC = () => {
     const { id } = useParams<{ id: string }>();
@@ -50,6 +51,7 @@ const PacientePerfilView: React.FC = () => {
         if (path.includes('/estudios-complementarios') || path.includes('/estudios')) return 'estudios-complementarios';
         if (path.includes('/propuestas')) return 'propuestas';
         if (path.includes('/recetario')) return 'recetario';
+        if (path.includes('/odontograma')) return 'odontograma';
         if (path.includes('/informes')) return 'informes';
         if (path.includes('/consentimientos')) return 'consentimientos';
         if (path.includes('/documentos')) return 'documentos';
@@ -170,6 +172,7 @@ const PacientePerfilView: React.FC = () => {
         { id: 'estudios-complementarios', label: 'ESTUDIOS COMP.', icon: <Activity size={15} /> },
         { id: 'propuestas', label: 'PROPUESTAS', icon: <ClipboardList size={15} /> },
         { id: 'recetario', label: 'RECETAS', icon: <PlusSquare size={15} /> },
+        { id: 'odontograma', label: 'ODONTOGRAMA', icon: <Sparkles size={15} /> },
         { id: 'informes', label: 'INFORMES', icon: <FileText size={15} /> },
         { id: 'consentimientos', label: 'CONSENTIMIENTOS', icon: <FileCheck size={15} /> },
         { id: 'documentos', label: 'DOCUMENTOS', icon: <Files size={15} /> },
@@ -364,6 +367,9 @@ const PacientePerfilView: React.FC = () => {
                 )}
                 {activeTab === 'recetario' && (
                     <PacienteRecetarioTab pacienteId={pacienteIdNum} />
+                )}
+                {activeTab === 'odontograma' && (
+                    <PacienteTabOdontograma pacienteId={pacienteIdNum} paciente={paciente} />
                 )}
                 {activeTab === 'informes' && (
                     <PacienteTabInformes pacienteId={pacienteIdNum} paciente={paciente} />
