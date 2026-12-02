@@ -42,8 +42,18 @@ const PropuestasList: React.FC = () => {
         }
     ];
 
-    // Sorting State (# Prop.) - Por defecto orden ascendente (1, 2, 3...)
+    // Sorting State (# Prop. o Fecha) - Por defecto ordenado por # Prop. ascendente (1, 2, 3...)
+    const [sortField, setSortField] = useState<'numero' | 'fecha'>('numero');
     const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+
+    const handleSort = (field: 'numero' | 'fecha') => {
+        if (sortField === field) {
+            setSortOrder(prev => prev === 'asc' ? 'desc' : 'asc');
+        } else {
+            setSortField(field);
+            setSortOrder('asc');
+        }
+    };
 
     const filteredPropuestas = propuestas.filter(p =>
         p.numero.toString().includes(searchTerm) ||
@@ -55,12 +65,20 @@ const PropuestasList: React.FC = () => {
         return [...filteredPropuestas].sort((a, b) => {
             const numA = Number(a.numero) || 0;
             const numB = Number(b.numero) || 0;
+            if (sortField === 'fecha') {
+                const dateA = String(a.fecha || '').split('T')[0];
+                const dateB = String(b.fecha || '').split('T')[0];
+                const cmp = dateA.localeCompare(dateB);
+                if (cmp !== 0) return sortOrder === 'asc' ? cmp : -cmp;
+            }
             return sortOrder === 'asc' ? numA - numB : numB - numA;
         });
-    }, [filteredPropuestas, sortOrder]);
+    }, [filteredPropuestas, sortField, sortOrder]);
 
     useEffect(() => {
         if (id) {
+            setSortField('numero');
+            setSortOrder('asc');
             fetchPaciente(Number(id));
             fetchPropuestas(Number(id));
         }
@@ -552,7 +570,12 @@ const PropuestasList: React.FC = () => {
                         Mostrando <strong>{sortedPropuestas.length}</strong> {sortedPropuestas.length === 1 ? 'propuesta' : 'propuestas'}
                     </div>
                     <div className="text-xs text-gray-500 dark:text-gray-400">
-                        Orden: <strong>{sortOrder === 'desc' ? 'Descendente (# mayor a menor)' : 'Ascendente (# menor a mayor)'}</strong>
+                        Orden:{' '}
+                        <strong>
+                            {sortField === 'fecha'
+                                ? (sortOrder === 'desc' ? 'Fecha Descendente (más reciente a más antigua)' : 'Fecha Ascendente (más antigua a más reciente)')
+                                : (sortOrder === 'desc' ? 'Descendente (# mayor a menor)' : 'Ascendente (# menor a mayor)')}
+                        </strong>
                     </div>
                 </div>
             )}
@@ -563,8 +586,8 @@ const PropuestasList: React.FC = () => {
                         <tr>
                             <th
                                 className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider select-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
-                                onClick={() => setSortOrder(prev => prev === 'asc' ? 'desc' : 'asc')}
-                                title="Clic para alternar orden ASC / DESC"
+                                onClick={() => handleSort('numero')}
+                                title="Clic para ordenar por # Prop. (ASC / DESC)"
                             >
                                 <div className="flex items-center gap-2">
                                     <span># Prop.</span>
@@ -572,26 +595,67 @@ const PropuestasList: React.FC = () => {
                                         type="button"
                                         onClick={(e) => {
                                             e.stopPropagation();
-                                            setSortOrder(prev => prev === 'asc' ? 'desc' : 'asc');
+                                            handleSort('numero');
                                         }}
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-700 hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors"
-                                        title={`Orden: ${sortOrder === 'asc' ? 'Ascendente (1 → 9)' : 'Descendente (9 → 1)'}. Clic para cambiar.`}
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border transition-colors ${
+                                            sortField === 'numero'
+                                                ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 border-blue-200 dark:border-blue-700 hover:bg-blue-100 dark:hover:bg-blue-800'
+                                                : 'bg-gray-100 dark:bg-gray-600/60 text-gray-500 dark:text-gray-300 border-gray-300 dark:border-gray-500 hover:bg-blue-50 dark:hover:bg-blue-900/30 hover:text-blue-600 dark:hover:text-blue-300'
+                                        }`}
+                                        title={sortField === 'numero'
+                                            ? `Orden: ${sortOrder === 'asc' ? 'Ascendente (1 → 9)' : 'Descendente (9 → 1)'}. Clic para cambiar.`
+                                            : 'Clic para ordenar por # Prop.'}
                                     >
-                                        {sortOrder === 'asc' ? (
-                                            <>
-                                                <ArrowUp size={12} strokeWidth={2.5} />
-                                                <span>ASC</span>
-                                            </>
-                                        ) : (
+                                        {sortField === 'numero' && sortOrder === 'desc' ? (
                                             <>
                                                 <ArrowDown size={12} strokeWidth={2.5} />
                                                 <span>DESC</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <ArrowUp size={12} strokeWidth={2.5} />
+                                                <span>ASC</span>
                                             </>
                                         )}
                                     </button>
                                 </div>
                             </th>
-                            <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Fecha</th>
+                            <th
+                                className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider select-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
+                                onClick={() => handleSort('fecha')}
+                                title="Clic para ordenar por Fecha (ASC / DESC)"
+                            >
+                                <div className="flex items-center gap-2">
+                                    <span>Fecha</span>
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleSort('fecha');
+                                        }}
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border transition-colors ${
+                                            sortField === 'fecha'
+                                                ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 border-blue-200 dark:border-blue-700 hover:bg-blue-100 dark:hover:bg-blue-800'
+                                                : 'bg-gray-100 dark:bg-gray-600/60 text-gray-500 dark:text-gray-300 border-gray-300 dark:border-gray-500 hover:bg-blue-50 dark:hover:bg-blue-900/30 hover:text-blue-600 dark:hover:text-blue-300'
+                                        }`}
+                                        title={sortField === 'fecha'
+                                            ? `Orden: ${sortOrder === 'asc' ? 'Fecha Ascendente' : 'Fecha Descendente'}. Clic para cambiar.`
+                                            : 'Clic para ordenar por Fecha'}
+                                    >
+                                        {sortField === 'fecha' && sortOrder === 'desc' ? (
+                                            <>
+                                                <ArrowDown size={12} strokeWidth={2.5} />
+                                                <span>DESC</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <ArrowUp size={12} strokeWidth={2.5} />
+                                                <span>ASC</span>
+                                            </>
+                                        )}
+                                    </button>
+                                </div>
+                            </th>
                             <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Registrado Por</th>
                             {['A', 'B', 'C', 'D', 'E', 'F'].map(letra => (
                                 <th key={letra} className="px-6 py-3 text-center text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Total {letra}</th>
