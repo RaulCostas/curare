@@ -235,7 +235,17 @@ const HojaDiaria: React.FC = () => {
                 api.get('/pagos-gastos-fijos', { params })
             ]);
 
-            setIngresos(Array.isArray(resIngresos.data) ? resIngresos.data : (resIngresos.data?.data || []));
+            const isTraspasoSaldo = (pago: Ingreso): boolean => {
+                const obs = (pago.observaciones || '').toUpperCase().trim();
+                return (
+                    obs.includes('TRAS. DE SALDO') ||
+                    obs.includes('TRASPASO DE SALDO') ||
+                    obs.includes('TRASP. DE SALDO')
+                );
+            };
+
+            const rawIngresos: Ingreso[] = Array.isArray(resIngresos.data) ? resIngresos.data : (resIngresos.data?.data || []);
+            setIngresos(rawIngresos.filter(item => !isTraspasoSaldo(item)));
 
             const rawEgresos = resEgresos.data;
             const egresosList = Array.isArray(rawEgresos) ? rawEgresos : (rawEgresos?.data || []);
