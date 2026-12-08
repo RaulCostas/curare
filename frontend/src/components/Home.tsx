@@ -6,6 +6,7 @@ import type { Personal, GastoFijo, PagoGastoFijo, Inventario, Recordatorio, Reco
 
 import { getLocalDateString, formatDate } from '../utils/dateUtils';
 import { formatPaternoMaternoNombre, formatCurrency } from '../utils/formatters';
+import { RefreshCw } from 'lucide-react';
 import Pagination from './Pagination';
 import PagosGastosFijosForm from './PagosGastosFijosForm';
 
@@ -304,10 +305,12 @@ const Home: React.FC = () => {
     }, [lowStockItems, selectedGrupoStock]);
 
     const [noRegistrados, setNoRegistrados] = useState<any[]>([]);
+    const [loadingNoRegistrados, setLoadingNoRegistrados] = useState(false);
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 10;
 
     const fetchNoRegistrados = async () => {
+        setLoadingNoRegistrados(true);
         try {
             const response = await api.get('/pacientes/no-registrados');
             const data = Array.isArray(response.data) ? response.data : [];
@@ -319,8 +322,14 @@ const Home: React.FC = () => {
                 item.estado?.toLowerCase() !== 'inactivo'
             );
             setNoRegistrados(validPacientes);
+            setCurrentPage(prev => {
+                const maxPage = Math.max(1, Math.ceil(validPacientes.length / itemsPerPage));
+                return prev > maxPage ? maxPage : prev;
+            });
         } catch (error) {
             console.error('Error fetching no registrados:', error);
+        } finally {
+            setLoadingNoRegistrados(false);
         }
     };
 
@@ -344,9 +353,21 @@ const Home: React.FC = () => {
             {/* Pacientes No Registrados Section */}
             {hasAccess('dashboard_pacientes_no_registrados') && noRegistrados.length > 0 && (
                 <div className="mb-8 bg-amber-50/50 dark:bg-amber-950/20 border-l-4 border-amber-500 p-6 rounded-r-2xl shadow-sm border border-gray-100 dark:border-gray-700">
-                    <h2 className="text-xl font-extrabold text-amber-900 dark:text-amber-300 mb-4 flex items-center gap-2">
-                        <span>⚠️</span> Pacientes Agendados (Atendidos) Sin Registro de Historia Clínica
-                    </h2>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                        <h2 className="text-xl font-extrabold text-amber-900 dark:text-amber-300 flex items-center gap-2">
+                            <span>⚠️</span> Pacientes Agendados (Atendidos) Sin Registro de Historia Clínica
+                        </h2>
+                        <button
+                            type="button"
+                            onClick={fetchNoRegistrados}
+                            disabled={loadingNoRegistrados}
+                            className="self-start sm:self-auto px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold shadow-sm transition-all transform hover:-translate-y-0.5 flex items-center gap-1.5 cursor-pointer"
+                            title="Actualizar lista"
+                        >
+                            <RefreshCw size={14} className={loadingNoRegistrados ? 'animate-spin' : ''} />
+                            <span>{loadingNoRegistrados ? 'Actualizando...' : 'Actualizar'}</span>
+                        </button>
+                    </div>
 
                     <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm p-4">
                         {/* Header info bar - Mostrando contador */}
