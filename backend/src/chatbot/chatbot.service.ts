@@ -2,6 +2,9 @@ import { Injectable, OnModuleInit, OnModuleDestroy, Inject, forwardRef, BadReque
 import makeWASocket, {
     DisconnectReason,
     fetchLatestBaileysVersion,
+    jidNormalizedUser,
+    normalizeMessageContent,
+    generateMessageIDV2,
 } from '@whiskeysockets/baileys';
 import * as QRCode from 'qrcode';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -30,7 +33,6 @@ import { BIRTHDAY_IMAGE_BASE64 } from './assets/birthday-image.asset';
 import { decryptPollVote } from '@whiskeysockets/baileys/lib/Utils/process-message.js';
 // @ts-ignore
 import { getKeyAuthor } from '@whiskeysockets/baileys/lib/Utils/generics.js';
-import { jidNormalizedUser } from '@whiskeysockets/baileys';
 
 interface SessionState {
     sock: any;
@@ -107,6 +109,128 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                 }
             }
         }
+    }
+
+    private registerBotMessageId(session: SessionState, msgId?: string) {
+        if (!msgId) return;
+        session.botSentMessageIds.add(msgId);
+        session.processedMessageIds.add(msgId);
+        if (session.botSentMessageIds.size > 1000) {
+            const firstItem = session.botSentMessageIds.values().next().value;
+            if (firstItem) session.botSentMessageIds.delete(firstItem);
+        }
+        if (session.processedMessageIds.size > 1000) {
+            const firstItem = session.processedMessageIds.values().next().value;
+            if (firstItem) session.processedMessageIds.delete(firstItem);
+        }
+    }
+
+    private isHumanAuthoredContent(message: any): boolean {
+        if (!message) return false;
+        const unwrapped = normalizeMessageContent(message) || message;
+        return Boolean(
+            unwrapped.conversation ||
+            unwrapped.extendedTextMessage?.text ||
+            unwrapped.imageMessage ||
+            unwrapped.videoMessage ||
+            unwrapped.documentMessage ||
+            unwrapped.audioMessage ||
+            unwrapped.stickerMessage ||
+            unwrapped.locationMessage ||
+            unwrapped.contactMessage
+        );
+    }
+
+    private async resolveJidVariants(
+        session: SessionState,
+        rawJid?: string,
+        altJid?: string
+    ): Promise<{
+        pnJid: string | null;
+        lidJid: string | null;
+        cleanPhone: string;
+        last8: string;
+        keys: string[];
+    }> {
+        const keysSet = new Set<string>();
+        let pnJid: string | null = null;
+        let lidJid: string | null = null;
+
+        const addCandidate = (candidate?: string | null) => {
+            if (!candidate || typeof candidate !== 'string') return;
+            keysSet.add(candidate);
+            const normalized = jidNormalizedUser(candidate);
+            if (normalized) keysSet.add(normalized);
+
+            if (normalized.endsWith('@s.whatsapp.net')) {
+                pnJid = pnJid || normalized;
+            } else if (normalized.endsWith('@lid') || normalized.endsWith('@hosted.lid')) {
+                lidJid = lidJid || normalized;
+            }
+        };
+
+        addCandidate(rawJid);
+        addCandidate(altJid);
+
+        const lidMapping = session.sock?.signalRepository?.lidMapping;
+        if (lidMapping) {
+            try {
+                if (!pnJid && lidJid && typeof lidMapping.getPNForLID === 'function') {
+                    const mappedPn = await lidMapping.getPNForLID(lidJid);
+                    if (mappedPn) {
+                        const normalizedPn = jidNormalizedUser(mappedPn);
+                        addCandidate(normalizedPn);
+                    }
+                }
+                if (!lidJid && pnJid && typeof lidMapping.getLIDForPN === 'function') {
+                    const mappedLid = await lidMapping.getLIDForPN(pnJid);
+                    if (mappedLid) {
+                        const normalizedLid = jidNormalizedUser(mappedLid);
+                        addCandidate(normalizedLid);
+                    }
+                }
+            } catch (err) {
+                console.warn(`[Chatbot] [CURARE] No se pudo resolver mapeo LID/PN para ${rawJid}:`, err?.message || err);
+            }
+        }
+
+        let cleanPhone = '';
+        let last8 = '';
+
+        if (pnJid) {
+            cleanPhone = (pnJid as string).split('@')[0].split(':')[0].replace(/\D/g, '');
+            if (cleanPhone) {
+                keysSet.add(cleanPhone);
+                keysSet.add(`${cleanPhone}@s.whatsapp.net`);
+                last8 = cleanPhone.slice(-8);
+                if (last8.length >= 7) {
+                    keysSet.add(last8);
+                }
+            }
+        } else if (rawJid) {
+            const rawDigits = rawJid.split('@')[0].split(':')[0].replace(/\D/g, '');
+            if (rawDigits) {
+                keysSet.add(rawDigits);
+                if (!rawJid.endsWith('@lid') && !rawJid.endsWith('@hosted.lid')) {
+                    cleanPhone = rawDigits;
+                    last8 = rawDigits.slice(-8);
+                    if (last8.length >= 7) keysSet.add(last8);
+                }
+            }
+        }
+
+        if (lidJid) {
+            const lidDigits = (lidJid as string).split('@')[0].split(':')[0].replace(/\D/g, '');
+            if (lidDigits) keysSet.add(lidDigits);
+        }
+
+        return {
+            pnJid,
+            lidJid,
+            cleanPhone,
+            last8,
+            keys: Array.from(keysSet),
+        };
     }
 
     async onModuleInit() {
@@ -254,34 +378,43 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                     }
 
                     // Ignorar mensajes antiguos con más de 90 segundos de antigüedad (ej. tras reconexiones)
-                    const msgTimestamp = (typeof msg.messageTimestamp === 'number' ? msg.messageTimestamp : Number(msg.messageTimestamp)) * 1000;
+                    const rawTs = typeof msg.messageTimestamp === 'object' && msg.messageTimestamp !== null && typeof msg.messageTimestamp.toNumber === 'function'
+                        ? msg.messageTimestamp.toNumber()
+                        : Number(msg.messageTimestamp);
+                    const msgTimestamp = rawTs ? rawTs * 1000 : 0;
                     if (msgTimestamp && (Date.now() - msgTimestamp > 90000)) {
                         continue;
                     }
 
                     // Mensajes salientes ('fromMe'):
                     if (msg.key.fromMe) {
-                        const msgId = msg.key?.id;
-                        if (msgId && session.botSentMessageIds.has(msgId)) {
+                        const outMsgId = msg.key?.id;
+                        if (outMsgId && session.botSentMessageIds.has(outMsgId)) {
                             // Este mensaje fue enviado automáticamente por el propio bot (recordatorio, bienvenida, respuesta, etc.)
-                            session.botSentMessageIds.delete(msgId);
+                            session.botSentMessageIds.delete(outMsgId);
+                            continue;
+                        }
+
+                        // Ignorar mensajes de protocolo, sincronización, reacciones o eventos sin contenido real enviado por un humano
+                        if (!this.isHumanAuthoredContent(msg.message)) {
                             continue;
                         }
 
                         // El mensaje fue enviado MANUALMENTE por el personal desde WhatsApp Web o el móvil:
                         const targetJid = msg.key?.remoteJid;
                         if (targetJid) {
-                            console.log(`[Chatbot] [CURARE] Mensaje manual del operador detectado hacia ${targetJid}. Pausando chatbot.`);
-                            // Forzamos la limpieza de sesiones pendientes de espera
-                            this.clearUserSession(session, targetJid, true);
+                            const variants = await this.resolveJidVariants(session, targetJid, msg.key?.remoteJidAlt);
+                            console.log(`[Chatbot] [CURARE] Mensaje manual del operador detectado hacia ${variants.pnJid || targetJid}. Pausando respuestas generales del chatbot (30 min).`);
+                            // Limpiar solo sesiones generales, preservando 'waiting_agenda_response' para no romper confirmaciones A/B pendientes
+                            for (const key of variants.keys) {
+                                this.clearUserSession(session, key, false);
+                            }
 
-                            // Registramos marca de tiempo de intervención humana para pausar respuestas automáticas
+                            // Registramos marca de tiempo de intervención humana en todas las variantes (PN, LID, dígitos)
                             const now = Date.now();
-                            session.humanInteractionTimestamps.set(targetJid, now);
-                            const clean = targetJid.split('@')[0].split(':')[0].replace(/\D/g, '');
-                            if (clean) session.humanInteractionTimestamps.set(clean, now);
-                            const last8 = clean.slice(-8);
-                            if (last8 && last8.length >= 7) session.humanInteractionTimestamps.set(last8, now);
+                            for (const key of variants.keys) {
+                                session.humanInteractionTimestamps.set(key, now);
+                            }
                         }
                         continue;
                     }
@@ -424,52 +557,43 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
 
     async handleMessage(msg: any) {
         const session = this.getSession();
-        let remoteJid = msg.key?.remoteJid;
+        const rawRemoteJid = msg.key?.remoteJid;
 
-        if (remoteJid?.endsWith('@lid') && msg.key.remoteJidAlt && msg.key.remoteJidAlt.endsWith('@s.whatsapp.net')) {
-            console.log(`[Chatbot] [CURARE] Normalized @lid incoming message to: ${msg.key.remoteJidAlt}`);
-            remoteJid = msg.key.remoteJidAlt;
-        }
-
-        if (!remoteJid) {
+        if (!rawRemoteJid) {
             console.log(`[Chatbot] [CURARE] No remoteJid found, skipping.`);
             return;
         }
 
-        let senderJid = msg.key.participant || remoteJid;
+        const isGroup = rawRemoteJid.endsWith('@g.us');
+        const rawSenderJid = msg.key.participant || rawRemoteJid;
+        const altJid = isGroup ? msg.key?.participantAlt : msg.key?.remoteJidAlt;
 
-        if (senderJid.endsWith('@lid') && msg.key.remoteJidAlt && msg.key.remoteJidAlt.endsWith('@s.whatsapp.net')) {
-            senderJid = msg.key.remoteJidAlt;
+        const jidVariants = await this.resolveJidVariants(session, rawSenderJid, altJid);
+        const remoteJid = isGroup ? rawRemoteJid : (jidVariants.pnJid || rawRemoteJid);
+        const senderJid = jidVariants.pnJid || rawSenderJid;
+
+        if (rawRemoteJid.endsWith('@lid') && jidVariants.pnJid) {
+            console.log(`[Chatbot] [CURARE] Normalized @lid incoming message ${rawRemoteJid} -> ${jidVariants.pnJid}`);
         }
 
         const phonePart = senderJid.split('@')[0];
         const phone = phonePart.split(':')[0];
-        const isGroup = remoteJid.endsWith('@g.us');
+        const cleanPhonePart = jidVariants.cleanPhone || phone.replace(/\D/g, '');
+        const last8Digits = jidVariants.last8 || cleanPhonePart.slice(-8);
 
-        const cleanPhonePart = phone.replace(/\D/g, '');
-        const last8Digits = cleanPhonePart.slice(-8);
+        // Desenvolver mensajes temporales (ephemeralMessage), viewOnce, editados, etc.
+        const unwrappedMessage = normalizeMessageContent(msg.message) || msg.message;
 
-        // ─── PRIORIDAD 0: Pausa por intervención humana reciente ────────────────
-        const lastHumanTime = 
-            session.humanInteractionTimestamps.get(remoteJid) ||
-            session.humanInteractionTimestamps.get(cleanPhonePart) ||
-            (last8Digits ? session.humanInteractionTimestamps.get(last8Digits) : undefined);
-
-        if (lastHumanTime && (Date.now() - lastHumanTime < 30 * 60 * 1000)) {
-            console.log(`[Chatbot] [CURARE] Intervención humana activa para ${remoteJid} (hace ${Math.round((Date.now() - lastHumanTime) / 1000)}s). El chatbot no responderá.`);
-            return;
-        }
-
-        const text = 
-            msg.message?.conversation || 
-            msg.message?.extendedTextMessage?.text || 
-            msg.message?.buttonsResponseMessage?.selectedButtonId ||
-            msg.message?.templateButtonReplyMessage?.selectedId ||
-            msg.message?.listResponseMessage?.singleSelectReply?.selectedRowId ||
+        const text =
+            unwrappedMessage?.conversation ||
+            unwrappedMessage?.extendedTextMessage?.text ||
+            unwrappedMessage?.buttonsResponseMessage?.selectedButtonId ||
+            unwrappedMessage?.templateButtonReplyMessage?.selectedId ||
+            unwrappedMessage?.listResponseMessage?.singleSelectReply?.selectedRowId ||
             '';
         const normalizedText = text.toLowerCase();
 
-        console.log(`[Chatbot] [CURARE] New message from ${senderJid} in ${remoteJid}: "${text}"`);
+        console.log(`[Chatbot] [CURARE] New message from ${senderJid} (raw: ${rawRemoteJid}) in ${remoteJid}: "${text}"`);
 
         const cleanText = normalizedText.trim().replace(/[.,!?;:]+$/, '');
 
@@ -478,7 +602,8 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
             .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}]/gu, '')
             .trim();
 
-        const isConfirm = 
+        // Respuestas explícitas de recordatorio (opción A / B): nunca se bloquean por pausa humana si hay recordatorio pendiente
+        const isExplicitConfirm =
             cleanText === 'a' ||
             cleanText === 'a.' ||
             cleanText === 'a)' ||
@@ -495,10 +620,9 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
             textWithoutEmojis === 'opción a' ||
             textWithoutEmojis === 'letra a' ||
             /^a\s*[-:.)]?\s*(confirmar|confirmo|cita)?$/i.test(textWithoutEmojis) ||
-            /^(confirmar|confirmo|confirmado|confirmada)(\s+cita)?$/i.test(textWithoutEmojis) ||
-            /^(si|sí|afirmativo|asistire|asistiré|si confirmo|sí confirmo|si voy|sí voy)(\s+cita)?$/i.test(textWithoutEmojis);
+            /^(confirmar|confirmo)\s+cita$/i.test(textWithoutEmojis);
 
-        const isCancel = 
+        const isExplicitCancel =
             cleanText === 'b' ||
             cleanText === 'b.' ||
             cleanText === 'b)' ||
@@ -515,19 +639,43 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
             textWithoutEmojis === 'opción b' ||
             textWithoutEmojis === 'letra b' ||
             /^b\s*[-:.)]?\s*(cancelar|cancelo|cita)?$/i.test(textWithoutEmojis) ||
+            /^(cancelar|cancelo|anular)\s+cita$/i.test(textWithoutEmojis);
+
+        const isConfirm =
+            isExplicitConfirm ||
+            /^(confirmar|confirmo|confirmado|confirmada)(\s+cita)?$/i.test(textWithoutEmojis) ||
+            /^(si|sí|afirmativo|asistire|asistiré|si confirmo|sí confirmo|si voy|sí voy)(\s+cita)?$/i.test(textWithoutEmojis);
+
+        const isCancel =
+            isExplicitCancel ||
             /^(cancelar|cancelo|cancelado|cancelada|anular)(\s+cita)?$/i.test(textWithoutEmojis) ||
             /^(no|no puedo|no podre|no podré|no podre asistir|no podré asistir|no voy a poder|no asistire|no asistiré)(\s+cita)?$/i.test(textWithoutEmojis);
 
+        // ─── PRIORIDAD 0: Verificar pausa por intervención humana reciente ────────────────
+        let lastHumanTime: number | undefined;
+        for (const key of jidVariants.keys) {
+            const ts = session.humanInteractionTimestamps.get(key);
+            if (ts && (!lastHumanTime || ts > lastHumanTime)) {
+                lastHumanTime = ts;
+            }
+        }
+        const isHumanPaused = Boolean(lastHumanTime && (Date.now() - lastHumanTime < 30 * 60 * 1000));
+
+        // Si hay intervención humana activa, solo dejamos pasar respuestas EXPLÍCITAS A/B a recordatorios pendientes;
+        // cualquier otro mensaje (hola, sí, no, preguntas) queda silenciado para no interrumpir al operador.
+        if (isHumanPaused && !isExplicitConfirm && !isExplicitCancel) {
+            console.log(`[Chatbot] [CURARE] Intervención humana activa para ${remoteJid} (hace ${Math.round((Date.now() - lastHumanTime!) / 1000)}s). El chatbot no responderá.`);
+            return;
+        }
+
+        const effectiveConfirm = isHumanPaused ? isExplicitConfirm : isConfirm;
+        const effectiveCancel = isHumanPaused ? isExplicitCancel : isCancel;
+
         // ─── PRIORIDAD 1: Sesiones de espera activas ─────
-        let currentSession: any = session.userSessions.get(remoteJid);
-        if (!currentSession && msg.key?.remoteJid) {
-            currentSession = session.userSessions.get(msg.key.remoteJid);
-        }
-        if (!currentSession && cleanPhonePart) {
-            currentSession = session.userSessions.get(cleanPhonePart);
-        }
-        if (!currentSession && last8Digits && last8Digits.length >= 7) {
-            currentSession = session.userSessions.get(last8Digits);
+        let currentSession: any;
+        for (const key of jidVariants.keys) {
+            currentSession = session.userSessions.get(key);
+            if (currentSession) break;
         }
         if (!currentSession && last8Digits && last8Digits.length >= 7) {
             for (const [key, val] of session.userSessions.entries()) {
@@ -540,8 +688,8 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
 
         // ─── FALLBACK DE BASE DE DATOS PARA RECORDATORIOS DE AGENDA ───
         // Si no se encontró sesión en memoria pero el paciente respondió con confirmación (A) o cancelación (B):
-        if (!currentSession && (isConfirm || isCancel)) {
-            console.log(`[Chatbot] [CURARE] Buscando cita pendiente con recordatorio en BD para remitente: ${senderJid}, teléfono: ${phone}...`);
+        if (!currentSession && (effectiveConfirm || effectiveCancel)) {
+            console.log(`[Chatbot] [CURARE] Buscando cita pendiente con recordatorio en BD para remitente: ${senderJid}, teléfono: ${cleanPhonePart || phone}...`);
             try {
                 let paciente: any = null;
                 if (cleanPhonePart && cleanPhonePart.length >= 7) {
@@ -560,14 +708,17 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                             timestamp: citaPendiente.fechaRecordatorioEnviado ? new Date(citaPendiente.fechaRecordatorioEnviado).getTime() : Date.now(),
                             citaId: citaPendiente.id,
                         };
-                    } else if (isConfirm) {
+                    } else if (effectiveConfirm) {
                         const citaConfirmada = await this.agendaService.findLatestConfirmedByPaciente(paciente.id);
                         if (citaConfirmada) {
                             console.log(`[Chatbot] [CURARE] El paciente ${paciente.nombre} ya tenía la cita #${citaConfirmada.id} confirmada.`);
                             await this.sendMessage(remoteJid, 'Su cita ya se encuentra confirmada. ¡Muchas gracias, le esperamos! 😊');
                             return;
                         }
+                        console.log(`[Chatbot] [CURARE] Paciente ${paciente.nombre} (ID #${paciente.id}) respondió confirmación pero no tiene cita pendiente con recordatorio reciente (últimas 48h).`);
                     }
+                } else {
+                    console.log(`[Chatbot] [CURARE] No se encontró paciente en BD para teléfono "${cleanPhonePart || phone}" (raw: ${rawRemoteJid}).`);
                 }
             } catch (dbErr) {
                 console.error(`[Chatbot] [CURARE] Error buscando cita pendiente en BD:`, dbErr);
@@ -577,9 +728,11 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
         if (currentSession && currentSession.type === 'waiting_agenda_response' && currentSession.citaId) {
             // Expirar si pasaron más de 48 horas desde que se envió el recordatorio
             if (Date.now() - currentSession.timestamp > 48 * 60 * 60 * 1000) {
-                this.clearUserSession(session, remoteJid, true);
+                for (const key of jidVariants.keys) {
+                    this.clearUserSession(session, key, true);
+                }
             } else {
-                if (isConfirm) {
+                if (effectiveConfirm) {
                     try {
                         await this.agendaService.update(currentSession.citaId, { estado: 'confirmado' } as any);
                         await this.sendMessage(remoteJid, '¡Muchas gracias! Su cita ha sido confirmada satisfactoriamente. ✅');
@@ -588,9 +741,11 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                         console.error(`[Chatbot] [CURARE] Error al confirmar cita #${currentSession.citaId}:`, err);
                         await this.sendMessage(remoteJid, 'Ocurrió un error al confirmar su cita. Por favor, contáctenos directamente.');
                     }
-                    this.clearUserSession(session, remoteJid, true);
+                    for (const key of jidVariants.keys) {
+                        this.clearUserSession(session, key, true);
+                    }
                     return;
-                } else if (isCancel) {
+                } else if (effectiveCancel) {
                     try {
                         await this.agendaService.update(currentSession.citaId, { estado: 'cancelado' } as any);
                         await this.sendMessage(remoteJid, 'Por favor, comuníquese con el Consultorio para agendar su cita en otra fecha y horario.');
@@ -598,7 +753,9 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                     } catch (err) {
                         console.error(`[Chatbot] [CURARE] Error al cancelar cita #${currentSession.citaId}:`, err);
                     }
-                    this.clearUserSession(session, remoteJid, true);
+                    for (const key of jidVariants.keys) {
+                        this.clearUserSession(session, key, true);
+                    }
                     return;
                 } else {
                     // El paciente escribió un mensaje libre (ej. saludo o pregunta).
@@ -606,6 +763,12 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                     console.log(`[Chatbot] [CURARE] Mensaje no interpretado como A ni B en waiting_agenda_response: "${cleanText}"`);
                 }
             }
+        }
+
+        // Si había intervención humana activa y no aplicó a ningún recordatorio pendiente, detenemos aquí para no activar intents generales
+        if (isHumanPaused) {
+            console.log(`[Chatbot] [CURARE] Intervención humana activa para ${remoteJid} sin recordatorio pendiente coincidente. Omitiendo intents generales.`);
+            return;
         }
 
         // ─── PRIORIDAD 2: Detener si es un grupo ──────────────────────────────────
@@ -1033,21 +1196,20 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
             await new Promise(resolve => setTimeout(resolve, delayMs));
             await session.sock.sendPresenceUpdate('paused', jid);
 
+            // Pre-generar y registrar el messageId ANTES de enviar para evitar condición de carrera con messages.upsert (fromMe)
+            const preGeneratedId = generateMessageIDV2(session.sock?.user?.id);
+            this.registerBotMessageId(session, preGeneratedId);
+
             let sentResult: any;
             if (typeof content === 'string') {
-                sentResult = await session.sock.sendMessage(jid, { text: content });
+                sentResult = await session.sock.sendMessage(jid, { text: content }, { messageId: preGeneratedId });
             } else {
-                sentResult = await session.sock.sendMessage(jid, content);
+                sentResult = await session.sock.sendMessage(jid, content, { messageId: preGeneratedId });
             }
 
             const sentMsgId = sentResult?.key?.id;
-            if (sentMsgId) {
-                session.botSentMessageIds.add(sentMsgId);
-                session.processedMessageIds.add(sentMsgId);
-                if (session.botSentMessageIds.size > 1000) {
-                    const firstItem = session.botSentMessageIds.values().next().value;
-                    if (firstItem) session.botSentMessageIds.delete(firstItem);
-                }
+            if (sentMsgId && sentMsgId !== preGeneratedId) {
+                this.registerBotMessageId(session, sentMsgId);
             }
 
             return sentResult;
@@ -1152,17 +1314,19 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
             await new Promise(resolve => setTimeout(resolve, delayMs));
             await session.sock.sendPresenceUpdate('paused', jid);
 
+            const preGeneratedId = generateMessageIDV2(session.sock?.user?.id);
+            this.registerBotMessageId(session, preGeneratedId);
+
             const msg = await session.sock.sendMessage(jid, {
                 poll: {
                     name: pollName,
                     values: options,
                     selectableCount: 1
                 }
-            });
-            const pollMsgId = msg?.key?.id;
+            }, { messageId: preGeneratedId });
+            const pollMsgId = msg?.key?.id || preGeneratedId;
             if (pollMsgId) {
-                session.botSentMessageIds.add(pollMsgId);
-                session.processedMessageIds.add(pollMsgId);
+                this.registerBotMessageId(session, pollMsgId);
                 session.pollStore.set(pollMsgId, { message: msg.message, citaId });
             }
             return msg;
@@ -1179,8 +1343,7 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
         }
         const sentResult = await this.sendMessage(jid, mensajeTexto);
 
-        const cleanDigits = jid.split('@')[0].split(':')[0].replace(/\D/g, '');
-        const last8 = cleanDigits.slice(-8);
+        const variants = await this.resolveJidVariants(session, jid, sentResult?.key?.remoteJid);
 
         const sessionData = {
             type: 'waiting_agenda_response' as any,
@@ -1188,23 +1351,13 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
             citaId,
         };
 
-        // Si había una pausa por intervención humana para este número, se remueve porque se envió explícitamente un recordatorio desde el sistema
-        session.humanInteractionTimestamps.delete(jid);
-        if (cleanDigits) session.humanInteractionTimestamps.delete(cleanDigits);
-        if (last8) session.humanInteractionTimestamps.delete(last8);
+        // Limpiar cualquier pausa por intervención humana en todas las variantes (PN, LID, dígitos)
+        for (const key of variants.keys) {
+            session.humanInteractionTimestamps.delete(key);
+            session.userSessions.set(key, sessionData);
+        }
 
-        session.userSessions.set(jid, sessionData);
-        if (cleanDigits) {
-            session.userSessions.set(cleanDigits, sessionData);
-            session.userSessions.set(`${cleanDigits}@s.whatsapp.net`, sessionData);
-        }
-        if (last8 && last8.length >= 7) {
-            session.userSessions.set(last8, sessionData);
-        }
-        if (sentResult?.key?.remoteJid) {
-            session.userSessions.set(sentResult.key.remoteJid, sessionData);
-        }
-        console.log(`[Chatbot] [CURARE] Recordatorio registrado para cita #${citaId} (JID: ${jid}, digits: ${cleanDigits}, last8: ${last8})`);
+        console.log(`[Chatbot] [CURARE] Recordatorio registrado para cita #${citaId} (PN: ${variants.pnJid || jid}, LID: ${variants.lidJid || 'N/A'}, digits: ${variants.cleanPhone}, last8: ${variants.last8})`);
     }
 
     async handleAgendaPollResponse(selectedOption: string, citaId: number, remoteJid: string) {

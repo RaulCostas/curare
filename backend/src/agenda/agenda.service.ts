@@ -132,12 +132,13 @@ export class AgendaService {
     }
 
     async findLatestPendingByPaciente(pacienteId: number): Promise<Agenda | null> {
+        const cutoffDate = new Date(Date.now() - 48 * 60 * 60 * 1000);
         return await this.agendaRepository.createQueryBuilder('a')
             .leftJoinAndSelect('a.paciente', 'p')
             .where('a.pacienteId = :pacienteId', { pacienteId })
             .andWhere('LOWER(a.estado) NOT IN (:...invalidStates)', { invalidStates: ['confirmado', 'cancelado', 'atendido', 'eliminado'] })
             .andWhere('a.fechaRecordatorioEnviado IS NOT NULL')
-            .andWhere('a.fechaRecordatorioEnviado >= NOW() - INTERVAL \'48 hours\'')
+            .andWhere('a.fechaRecordatorioEnviado >= :cutoffDate', { cutoffDate })
             .andWhere('a.fecha >= CURRENT_DATE - INTERVAL \'1 day\'')
             .orderBy('a.fechaRecordatorioEnviado', 'DESC')
             .addOrderBy('a.fecha', 'ASC')
@@ -146,11 +147,12 @@ export class AgendaService {
     }
 
     async findLatestConfirmedByPaciente(pacienteId: number): Promise<Agenda | null> {
+        const cutoffDate = new Date(Date.now() - 48 * 60 * 60 * 1000);
         return await this.agendaRepository.createQueryBuilder('a')
             .where('a.pacienteId = :pacienteId', { pacienteId })
             .andWhere('LOWER(a.estado) = :estado', { estado: 'confirmado' })
             .andWhere('a.fechaRecordatorioEnviado IS NOT NULL')
-            .andWhere('a.fechaRecordatorioEnviado >= NOW() - INTERVAL \'48 hours\'')
+            .andWhere('a.fechaRecordatorioEnviado >= :cutoffDate', { cutoffDate })
             .andWhere('a.fecha >= CURRENT_DATE - INTERVAL \'1 day\'')
             .orderBy('a.fecha', 'DESC')
             .addOrderBy('a.hora', 'DESC')

@@ -272,19 +272,23 @@ export class PacientesService {
         let paciente = await this.pacientesRepository.findOne({ where: { celular } });
         if (paciente) return paciente;
 
-        // 2. Try super fuzzy match (Digits only equality)
-        // This handles cases like:
-        // DB: "+591 700-123" -> "591700123"
-        // Search: "591700123" -> Match!
-
+        // 2. Try fuzzy match (Digits only equality on celular or telefono)
         const cleanCelular = celular.replace(/[^0-9]/g, '');
         if (!cleanCelular) return null; // Avoid searching empty string
 
         try {
             paciente = await this.pacientesRepository.createQueryBuilder('p')
-                // Remove everything except 0-9 from DB column and compare with clean input
-                .where("REGEXP_REPLACE(p.celular, '[^0-9]', '', 'g') = :cleanCelular", { cleanCelular })
+                .where("REGEXP_REPLACE(COALESCE(p.celular, ''), '[^0-9]', '', 'g') = :cleanCelular", { cleanCelular })
+                .orWhere("REGEXP_REPLACE(COALESCE(p.telefono, ''), '[^0-9]', '', 'g') = :cleanCelular", { cleanCelular })
                 .getOne();
+
+            if (!paciente && cleanCelular.length >= 8) {
+                const last8 = cleanCelular.slice(-8);
+                paciente = await this.pacientesRepository.createQueryBuilder('p')
+                    .where("RIGHT(REGEXP_REPLACE(COALESCE(p.celular, ''), '[^0-9]', '', 'g'), 8) = :last8", { last8 })
+                    .orWhere("RIGHT(REGEXP_REPLACE(COALESCE(p.telefono, ''), '[^0-9]', '', 'g'), 8) = :last8", { last8 })
+                    .getOne();
+            }
         } catch (e) {
             console.error('Error in fuzzy search:', e);
         }
