@@ -119,6 +119,20 @@ export const isDollarCurrency = (currency?: string | null): boolean => {
 };
 
 /**
+ * Determina si un registro de historia clínica terminado debe contabilizarse como tratamiento ejecutado/cobrable.
+ * - Registros nuevos creados en CURARE (access_id nulo/vacío): siempre aplican si están 'terminado'.
+ * - Registros históricos migrados de Access (access_id presente): solo aplican si tenían vínculo en Plan_Pagos (access_plan_pagos_id no vacío),
+ *   ya que en Access los registros sin IdPlan_Pagos no se cargaban a la cuenta del paciente.
+ */
+export const isBillableHistoria = (h: any): boolean => {
+    if (!h || h.estadoTratamiento !== 'terminado') return false;
+    const accessId = (h.access_id ?? '').toString().trim();
+    if (!accessId) return true;
+    const planPagosId = (h.access_plan_pagos_id ?? '').toString().trim();
+    return planPagosId.length > 0;
+};
+
+/**
  * Deduplica registros de historia clínica marcados como terminados.
  * Agrupa por proformaDetalleId (o tratamiento), pieza y cantidad.
  */

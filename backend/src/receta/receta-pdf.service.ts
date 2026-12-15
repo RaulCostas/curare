@@ -386,6 +386,7 @@ export class RecetaPdfService {
             if (pago.detalles && pago.detalles.length > 0) {
                 const tableBody: any[] = [
                     [
+                        { text: 'Fecha', style: 'tableHeader', alignment: 'center' },
                         { text: 'Paciente', style: 'tableHeader', alignment: 'left' },
                         { text: 'Tratamiento', style: 'tableHeader', alignment: 'left' },
                         { text: 'Elemento Dental', style: 'tableHeader', alignment: 'center' },
@@ -415,6 +416,7 @@ export class RecetaPdfService {
                     }
 
                     tableBody.push([
+                        { text: hc?.fecha ? this.formatDate(hc.fecha) : '-', fontSize: 8.5, alignment: 'center', fillColor: rowColor },
                         { text: paciente, fontSize: 9, alignment: 'left', fillColor: rowColor },
                         { text: hc?.tratamiento || '-', fontSize: 9, alignment: 'left', fillColor: rowColor },
                         { text: hc?.pieza || '-', fontSize: 9, alignment: 'center', fillColor: rowColor },
@@ -428,7 +430,7 @@ export class RecetaPdfService {
                 content.push({
                     table: {
                         headerRows: 1,
-                        widths: ['*', '*', 'auto', 'auto', 'auto', 'auto', 'auto'],
+                        widths: ['auto', '*', '*', 'auto', 'auto', 'auto', 'auto', 'auto'],
                         body: tableBody
                     },
                     layout: {

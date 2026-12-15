@@ -6,7 +6,7 @@ import { TransferSaldoDto } from './dto/transfer-saldo.dto';
 import { ChatbotService } from '../chatbot/chatbot.service';
 import { PagosPdfService } from './pagos-pdf.service';
 import { HistoriaClinicaService } from '../historia_clinica/historia_clinica.service';
-import { deduplicateHistoria } from '../utils/historia-utils';
+import { deduplicateHistoria, isBillableHistoria } from '../utils/historia-utils';
 import { formatWhatsAppJid } from '../common/utils/phone.utils';
 
 import { PacientesService } from '../pacientes/pacientes.service';
@@ -51,7 +51,7 @@ export class PagosController {
                 .sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
 
             const historia = await this.historiaClinicaService.findAllByPaciente(pacienteId);
-            const rawFilteredHistoria = historia.filter(h => h.estadoTratamiento === 'terminado' && (!proformaId || h.proformaId === proformaId));
+            const rawFilteredHistoria = historia.filter(h => isBillableHistoria(h) && (!proformaId || h.proformaId === proformaId));
             const deduplicatedHistoria = deduplicateHistoria(rawFilteredHistoria)
                 .sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
 

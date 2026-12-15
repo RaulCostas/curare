@@ -3,7 +3,7 @@ import api from '../services/api';
 import Swal from 'sweetalert2';
 import type { Pago, Proforma, HistoriaClinica, Paciente } from '../types';
 import { formatDate } from '../utils/dateUtils';
-import { formatCurrency, formatDateUTC, deduplicateHistoria, findMatchingProformaDetalle } from '../utils/formatters';
+import { formatCurrency, formatDateUTC, deduplicateHistoria, isBillableHistoria, findMatchingProformaDetalle } from '../utils/formatters';
 import PagosForm from './PagosForm';
 import Pagination from './Pagination';
 import ManualModal, { type ManualSection } from './ManualModal';
@@ -176,8 +176,8 @@ const PacientePagosTab: React.FC<PacientePagosTabProps> = ({ pacienteId }) => {
 
             // Filter and sort historia clinica & payments for selected plan if selectedProformaId > 0 (ASC by fecha)
             const rawFilteredHistoria = selectedProformaId > 0
-                ? historia.filter(h => h.proformaId === selectedProformaId && h.estadoTratamiento === 'terminado')
-                : historia.filter(h => h.estadoTratamiento === 'terminado');
+                ? historia.filter(h => h.proformaId === selectedProformaId && isBillableHistoria(h))
+                : historia.filter(h => isBillableHistoria(h));
             
             const filteredHistoria = deduplicateHistoria(rawFilteredHistoria)
                 .sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
@@ -492,8 +492,8 @@ const PacientePagosTab: React.FC<PacientePagosTabProps> = ({ pacienteId }) => {
 
         const relevantHistoria = deduplicateHistoria(
             pago.proformaId 
-                ? historia.filter(h => h.proformaId === pago.proformaId && h.estadoTratamiento === 'terminado')
-                : historia.filter(h => h.estadoTratamiento === 'terminado')
+                ? historia.filter(h => h.proformaId === pago.proformaId && isBillableHistoria(h))
+                : historia.filter(h => isBillableHistoria(h))
         );
 
         const relevantPagos = pago.proformaId
@@ -1047,7 +1047,7 @@ const PacientePagosTab: React.FC<PacientePagosTabProps> = ({ pacienteId }) => {
                         const selectedProforma = proformas.find(p => p.id === selectedProformaId);
                         const totalPresupuesto = selectedProforma ? Number(selectedProforma.total || 0) : 0;
 
-                        const rawFilteredHistoria = historia.filter(h => h.proformaId === selectedProformaId && h.estadoTratamiento === 'terminado');
+                        const rawFilteredHistoria = historia.filter(h => h.proformaId === selectedProformaId && isBillableHistoria(h));
                         const filteredHistoria = deduplicateHistoria(rawFilteredHistoria);
 
                         const totalEjecutado = filteredHistoria.reduce((acc, curr) => {

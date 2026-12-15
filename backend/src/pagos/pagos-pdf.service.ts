@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
+import { isBillableHistoria } from '../utils/historia-utils';
 import { CURARE_LOGO_BASE64 } from '../common/logo.constant';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const PdfPrinter = require('pdfmake');
@@ -81,7 +82,7 @@ export class PagosPdfService {
 
         // Sort both datasets ASC by fecha
         const sortedHistoria = (historia || [])
-            .filter((h: any) => h.estadoTratamiento === 'terminado')
+            .filter((h: any) => isBillableHistoria(h))
             .sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
 
         const sortedPagos = [...(pagos || [])]
@@ -522,7 +523,7 @@ export class PagosPdfService {
             : (proformas.length > 0 ? proformas.reduce((sum, p) => sum + Number(p.total || 0), 0) : 0);
 
         const relevantHistoria = (historia || []).filter((h: any) =>
-            h.estadoTratamiento === 'terminado' && (!pago.proformaId || h.proformaId === pago.proformaId)
+            isBillableHistoria(h) && (!pago.proformaId || h.proformaId === pago.proformaId)
         );
 
         const relevantPagos = pago.proformaId

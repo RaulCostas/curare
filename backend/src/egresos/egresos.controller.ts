@@ -39,8 +39,8 @@ export class EgresosController {
     }
 
     @Post(':id/generar-recibo')
-    generarRecibo(@Param('id') id: string) {
-        return this.egresosService.generarRecibo(+id);
+    generarRecibo(@Param('id') id: string, @Body() body?: { nombre?: string }) {
+        return this.egresosService.generarRecibo(+id, body?.nombre);
     }
 
     @Delete(':id')

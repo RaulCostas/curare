@@ -78,6 +78,11 @@ export class PacientesDeudoresService implements OnModuleInit {
                 FROM historia_clinica hc
                 INNER JOIN target_proformas tp ON tp.id = hc."proformaId"
                 WHERE hc."estadoTratamiento" = 'terminado'
+                  AND (
+                      hc.access_id IS NULL
+                      OR TRIM(hc.access_id) = ''
+                      OR (hc.access_plan_pagos_id IS NOT NULL AND TRIM(hc.access_plan_pagos_id) <> '')
+                  )
                 ORDER BY 
                     hc."proformaId",
                     COALESCE(hc."proformaDetalleId"::text, hc.tratamiento), 

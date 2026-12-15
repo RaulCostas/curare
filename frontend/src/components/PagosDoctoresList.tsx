@@ -235,6 +235,7 @@ const PagosDoctoresList = () => {
 
                 return `
                     <tr>
+                        <td style="font-size: 10px; text-align: center; white-space: nowrap;">${hc?.fecha ? formatDate(hc.fecha) : '-'}</td>
                         <td style="font-size: 10px;">${paciente}</td>
                         <td style="font-size: 10px;">${hc?.tratamiento || '-'}</td>
                         <td style="font-size: 10px; text-align: center;">${hc?.pieza || '-'}</td>
@@ -248,6 +249,7 @@ const PagosDoctoresList = () => {
 
             const finalTableRows = tableRows || `
                 <tr>
+                    <td style="font-size: 10px; text-align: center;">-</td>
                     <td style="font-size: 10px;">Resumen de Pago</td>
                     <td style="font-size: 10px;">Pago a Doctor según registro</td>
                     <td style="font-size: 10px; text-align: center;">-</td>
@@ -488,6 +490,7 @@ const PagosDoctoresList = () => {
                     <table>
                         <thead>
                             <tr>
+                                <th style="text-align: center; white-space: nowrap;">Fecha</th>
                                 <th>Paciente</th>
                                 <th>Tratamiento</th>
                                 <th style="text-align: center;">Elemento Dental</th>

@@ -5,7 +5,7 @@ import type { Pago, Proforma, HistoriaClinica } from '../types';
 import Pagination from './Pagination';
 import jsPDF from 'jspdf';
 import { formatDate } from '../utils/dateUtils';
-import { formatCurrency, formatDateUTC, deduplicateHistoria, findMatchingProformaDetalle } from '../utils/formatters';
+import { formatCurrency, formatDateUTC, deduplicateHistoria, isBillableHistoria, findMatchingProformaDetalle } from '../utils/formatters';
 import ManualModal, { type ManualSection } from './ManualModal';
 import PagosForm from './PagosForm';
 import { printPdf } from '../utils/printUtils';
@@ -179,8 +179,8 @@ const PagosList: React.FC = () => {
 
         const relevantHistoria = deduplicateHistoria(
             pago.proformaId 
-                ? (pacienteHistoria || []).filter(h => h.proformaId === pago.proformaId && h.estadoTratamiento === 'terminado')
-                : (pacienteHistoria || []).filter(h => h.estadoTratamiento === 'terminado')
+                ? (pacienteHistoria || []).filter(h => h.proformaId === pago.proformaId && isBillableHistoria(h))
+                : (pacienteHistoria || []).filter(h => isBillableHistoria(h))
         );
 
         const relevantPagos = pago.proformaId
@@ -658,7 +658,7 @@ const PagosList: React.FC = () => {
                         const selectedProforma = proformas.find(p => p.id === selectedProformaId);
                         const totalPresupuesto = selectedProforma ? Number(selectedProforma.total || 0) : 0;
 
-                        const rawFilteredHistoria = historia.filter(h => h.proformaId === selectedProformaId && h.estadoTratamiento === 'terminado');
+                        const rawFilteredHistoria = historia.filter(h => h.proformaId === selectedProformaId && isBillableHistoria(h));
                         const filteredHistoria = deduplicateHistoria(rawFilteredHistoria);
 
                         const totalEjecutado = filteredHistoria.reduce((acc, curr) => {

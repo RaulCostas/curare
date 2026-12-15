@@ -129,7 +129,7 @@ export class EgresosService {
         return this.egresosRepository.delete(id);
     }
 
-    async generarRecibo(id: number) {
+    async generarRecibo(id: number, nombre?: string) {
         const egreso = await this.egresosRepository.findOne({
             where: { id },
             relations: ['formaPago', 'recibo']
@@ -163,10 +163,12 @@ export class EgresosService {
         }
         const accessId = String(nextNum).padStart(6, '0');
 
+        const nombreFinal = nombre && nombre.trim() ? nombre.trim() : (egreso.destino || 'Consultorio');
+
         const nuevoRecibo = this.recibosRepository.create({
             accessId,
             fecha: egreso.fecha,
-            nombre: egreso.destino || 'Consultorio',
+            nombre: nombreFinal,
             concepto: egreso.detalle || 'Egreso registrado',
             moneda: (egreso.moneda || 'BOLIVIANOS').toUpperCase().includes('DOLAR') ? 'DOLARES' : 'BOLIVIANOS',
             monto: Number(egreso.monto) || 0,

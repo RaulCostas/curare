@@ -152,8 +152,36 @@ const EgresoList: React.FC = () => {
     };
 
     const handleGenerarRecibo = async (egreso: Egreso) => {
+        const isDark = document.documentElement.classList.contains('dark');
+        const { value: nombreBeneficiario, isConfirmed } = await Swal.fire({
+            title: 'Generar Recibo de Egreso',
+            input: 'text',
+            inputLabel: 'Nombre / Beneficiario',
+            inputPlaceholder: 'Ej. Juan Pérez o razón social',
+            showCancelButton: true,
+            confirmButtonText: 'Generar e Imprimir',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#059669',
+            cancelButtonColor: '#6b7280',
+            background: isDark ? '#1f2937' : '#fff',
+            color: isDark ? '#f3f4f6' : '#000',
+            inputAttributes: {
+                autocomplete: 'off',
+            },
+            inputValidator: (value) => {
+                if (!value || !value.trim()) {
+                    return 'Por favor, ingrese el nombre o beneficiario del recibo.';
+                }
+                return null;
+            },
+        });
+
+        if (!isConfirmed || !nombreBeneficiario) return;
+
         try {
-            const response = await api.post(`/egresos/${egreso.id}/generar-recibo`);
+            const response = await api.post(`/egresos/${egreso.id}/generar-recibo`, {
+                nombre: nombreBeneficiario.trim(),
+            });
             const { recibo } = response.data;
 
             Swal.fire({
@@ -162,33 +190,34 @@ const EgresoList: React.FC = () => {
                 text: `Se generó el Recibo N° ${recibo.accessId || recibo.id} para este egreso.`,
                 timer: 1800,
                 showConfirmButton: false,
-                background: document.documentElement.classList.contains('dark') ? '#1f2937' : '#fff',
-                color: document.documentElement.classList.contains('dark') ? '#f3f4f6' : '#000',
+                background: isDark ? '#1f2937' : '#fff',
+                color: isDark ? '#f3f4f6' : '#000',
             });
 
             // Actualizar el estado local para que el botón cambie a "Imprimir Recibo"
             setEgresos(prev => prev.map(e => e.id === egreso.id ? { ...e, reciboId: recibo.id, recibo } : e));
 
             // Abrir automáticamente la vista de impresión del recibo generado
-            handlePrintRecibo(recibo);
+            handlePrintRecibo(recibo, egreso.destino);
         } catch (error) {
             console.error('Error al generar recibo:', error);
             Swal.fire({
                 icon: 'error',
                 title: 'Error',
                 text: 'No se pudo generar el recibo del egreso.',
-                background: document.documentElement.classList.contains('dark') ? '#1f2937' : '#fff',
-                color: document.documentElement.classList.contains('dark') ? '#f3f4f6' : '#000',
+                background: isDark ? '#1f2937' : '#fff',
+                color: isDark ? '#f3f4f6' : '#000',
             });
         }
     };
 
-    const handlePrintRecibo = (item: any) => {
+    const handlePrintRecibo = (item: any, destino?: string) => {
         const isDolares = (item.moneda || '').toUpperCase().includes('DOLAR');
         const simbolo = isDolares ? '$us' : 'Bs.';
         const montoFormatted = formatCurrency(item.monto);
         const fechaStr = formatDate(item.fecha);
         const numeroRecibo = item.accessId || item.id || '-';
+        const destinoValor = destino || item.destino || '';
 
         const htmlContent = `
             <!DOCTYPE html>
@@ -232,6 +261,12 @@ const EgresoList: React.FC = () => {
                         <span class="info-label">NOMBRE:</span>
                         <span class="info-value" style="font-weight: bold; font-size: 16px;">${item.nombre || 'N/A'}</span>
                     </div>
+                    ${destinoValor ? `
+                    <div class="info-row">
+                        <span class="info-label">DESTINO:</span>
+                        <span class="info-value">${destinoValor}</span>
+                    </div>
+                    ` : ''}
                     <div class="info-row">
                         <span class="info-label">CONCEPTO:</span>
                         <span class="info-value">${item.concepto || 'Sin concepto'}</span>
@@ -800,7 +835,7 @@ const EgresoList: React.FC = () => {
                                             {egreso.reciboId || egreso.recibo ? (
                                                 <button
                                                     type="button"
-                                                    onClick={() => handlePrintRecibo(egreso.recibo || { id: egreso.reciboId, fecha: egreso.fecha, nombre: egreso.destino, concepto: egreso.detalle, monto: egreso.monto, moneda: egreso.moneda })}
+                                                    onClick={() => handlePrintRecibo(egreso.recibo || { id: egreso.reciboId, fecha: egreso.fecha, nombre: egreso.destino, concepto: egreso.detalle, monto: egreso.monto, moneda: egreso.moneda }, egreso.destino)}
                                                     className="p-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-md transition-all transform hover:-translate-y-0.5 flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
                                                     title={`Imprimir Recibo N° ${egreso.recibo?.accessId || egreso.recibo?.id || egreso.reciboId || ''}`}
                                                 >
