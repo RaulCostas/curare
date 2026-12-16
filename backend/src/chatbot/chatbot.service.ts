@@ -5,6 +5,7 @@ import makeWASocket, {
     jidNormalizedUser,
     normalizeMessageContent,
     generateMessageIDV2,
+    proto,
 } from '@whiskeysockets/baileys';
 import * as QRCode from 'qrcode';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -365,93 +366,107 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                 if (m.type !== 'notify') return;
 
                 for (const msg of m.messages) {
-                    const msgId = msg.key?.id;
-                    if (msgId) {
-                        if (session.processedMessageIds.has(msgId)) {
-                            continue;
-                        }
-                        session.processedMessageIds.add(msgId);
-                        if (session.processedMessageIds.size > 1000) {
-                            const firstItem = session.processedMessageIds.values().next().value;
-                            if (firstItem) session.processedMessageIds.delete(firstItem);
-                        }
-                    }
+                    try {
+                        const msgId = msg.key?.id;
 
-                    // Ignorar mensajes antiguos con más de 90 segundos de antigüedad (ej. tras reconexiones)
-                    const rawTs = typeof msg.messageTimestamp === 'object' && msg.messageTimestamp !== null && typeof msg.messageTimestamp.toNumber === 'function'
-                        ? msg.messageTimestamp.toNumber()
-                        : Number(msg.messageTimestamp);
-                    const msgTimestamp = rawTs ? rawTs * 1000 : 0;
-                    if (msgTimestamp && (Date.now() - msgTimestamp > 90000)) {
-                        continue;
-                    }
-
-                    // Mensajes salientes ('fromMe'):
-                    if (msg.key.fromMe) {
-                        const outMsgId = msg.key?.id;
-                        if (outMsgId && session.botSentMessageIds.has(outMsgId)) {
-                            // Este mensaje fue enviado automáticamente por el propio bot (recordatorio, bienvenida, respuesta, etc.)
-                            session.botSentMessageIds.delete(outMsgId);
+                        // Si el mensaje llegó sin contenido descifrado (ej. CIPHERTEXT esperando reintento de Baileys),
+                        // NO registrarlo en processedMessageIds para que al llegar el reintento descifrado con el mismo ID sí se procese.
+                        if (!msg.message || msg.messageStubType) {
+                            console.log(`[Chatbot] [CURARE] Mensaje sin contenido descifrado (stubType=${msg.messageStubType}, params=${JSON.stringify(msg.messageStubParameters || [])}) id=${msgId} from=${msg.key?.remoteJid} fromMe=${msg.key?.fromMe}. Esperando reintento...`);
                             continue;
                         }
 
-                        // Ignorar mensajes de protocolo, sincronización, reacciones o eventos sin contenido real enviado por un humano
-                        if (!this.isHumanAuthoredContent(msg.message)) {
-                            continue;
-                        }
-
-                        // El mensaje fue enviado MANUALMENTE por el personal desde WhatsApp Web o el móvil:
-                        const targetJid = msg.key?.remoteJid;
-                        if (targetJid) {
-                            const variants = await this.resolveJidVariants(session, targetJid, msg.key?.remoteJidAlt);
-                            console.log(`[Chatbot] [CURARE] Mensaje manual del operador detectado hacia ${variants.pnJid || targetJid}. Pausando respuestas generales del chatbot (30 min).`);
-                            // Limpiar solo sesiones generales, preservando 'waiting_agenda_response' para no romper confirmaciones A/B pendientes
-                            for (const key of variants.keys) {
-                                this.clearUserSession(session, key, false);
+                        if (msgId) {
+                            if (session.processedMessageIds.has(msgId)) {
+                                continue;
                             }
-
-                            // Registramos marca de tiempo de intervención humana en todas las variantes (PN, LID, dígitos)
-                            const now = Date.now();
-                            for (const key of variants.keys) {
-                                session.humanInteractionTimestamps.set(key, now);
+                            session.processedMessageIds.add(msgId);
+                            if (session.processedMessageIds.size > 1000) {
+                                const firstItem = session.processedMessageIds.values().next().value;
+                                if (firstItem) session.processedMessageIds.delete(firstItem);
                             }
                         }
-                        continue;
-                    }
 
-                    const pollUpdateMessage = msg.message?.pollUpdateMessage || msg.message?.messageContextInfo?.message?.pollUpdateMessage;
-                    if (pollUpdateMessage) {
-                        try {
-                            const creationMsgKey = pollUpdateMessage.pollCreationMessageKey;
-                            if (session.pollStore.has(creationMsgKey.id)) {
-                                const { message: pollMsg, citaId } = session.pollStore.get(creationMsgKey.id)!;
+                        // Ignorar mensajes antiguos con más de 5 minutos de antigüedad (ej. tras reconexiones)
+                        const rawTs = typeof msg.messageTimestamp === 'object' && msg.messageTimestamp !== null && typeof msg.messageTimestamp.toNumber === 'function'
+                            ? msg.messageTimestamp.toNumber()
+                            : Number(msg.messageTimestamp);
+                        const msgTimestamp = rawTs ? rawTs * 1000 : 0;
+                        const ageMs = msgTimestamp ? (Date.now() - msgTimestamp) : 0;
+                        if (msgTimestamp && ageMs > 300000) {
+                            console.log(`[Chatbot] [CURARE] Mensaje ignorado por antigüedad (${Math.round(ageMs / 1000)}s > 300s) id=${msgId} from=${msg.key?.remoteJid}`);
+                            continue;
+                        }
 
-                                const meIdNormalised = jidNormalizedUser(session.sock?.user?.id || '');
-                                const pollCreatorJid = getKeyAuthor(creationMsgKey, meIdNormalised);
-                                const voterJid = getKeyAuthor(msg.key, meIdNormalised);
-                                const pollEncKey = pollMsg.messageContextInfo?.messageSecret!;
+                        // Mensajes salientes ('fromMe'):
+                        if (msg.key.fromMe) {
+                            const outMsgId = msg.key?.id;
+                            if (outMsgId && session.botSentMessageIds.has(outMsgId)) {
+                                // Este mensaje fue enviado automáticamente por el propio bot (recordatorio, bienvenida, respuesta, etc.)
+                                session.botSentMessageIds.delete(outMsgId);
+                                continue;
+                            }
 
-                                const voteMsg = decryptPollVote(
-                                    pollUpdateMessage.vote as any,
-                                    {
-                                        pollEncKey,
-                                        pollCreatorJid,
-                                        pollMsgId: creationMsgKey.id!,
-                                        voterJid,
-                                    }
-                                );
+                            // Ignorar mensajes de protocolo, sincronización, reacciones o eventos sin contenido real enviado por un humano
+                            if (!this.isHumanAuthoredContent(msg.message)) {
+                                continue;
+                            }
 
-                                if (voteMsg.selectedOptions && voteMsg.selectedOptions.length > 0) {
-                                    const selectedOption = voteMsg.selectedOptions[0];
-                                    await this.handleAgendaPollResponse(selectedOption as any, citaId, msg.key.remoteJid!);
+                            // El mensaje fue enviado MANUALMENTE por el personal desde WhatsApp Web o el móvil:
+                            const targetJid = msg.key?.remoteJid;
+                            if (targetJid) {
+                                const variants = await this.resolveJidVariants(session, targetJid, msg.key?.remoteJidAlt);
+                                console.log(`[Chatbot] [CURARE] Mensaje manual del operador detectado hacia ${variants.pnJid || targetJid}. Pausando respuestas generales del chatbot (30 min).`);
+                                // Limpiar solo sesiones generales, preservando 'waiting_agenda_response' para no romper confirmaciones A/B pendientes
+                                for (const key of variants.keys) {
+                                    this.clearUserSession(session, key, false);
+                                }
+
+                                // Registramos marca de tiempo de intervención humana en todas las variantes (PN, LID, dígitos)
+                                const now = Date.now();
+                                for (const key of variants.keys) {
+                                    session.humanInteractionTimestamps.set(key, now);
                                 }
                             }
-                        } catch (err) {
-                            console.error('[Chatbot] [CURARE] Error processing poll vote:', err);
+                            continue;
                         }
-                    }
 
-                    await this.handleMessage(msg);
+                        const pollUpdateMessage = msg.message?.pollUpdateMessage || msg.message?.messageContextInfo?.message?.pollUpdateMessage;
+                        if (pollUpdateMessage) {
+                            try {
+                                const creationMsgKey = pollUpdateMessage.pollCreationMessageKey;
+                                if (session.pollStore.has(creationMsgKey.id)) {
+                                    const { message: pollMsg, citaId } = session.pollStore.get(creationMsgKey.id)!;
+
+                                    const meIdNormalised = jidNormalizedUser(session.sock?.user?.id || '');
+                                    const pollCreatorJid = getKeyAuthor(creationMsgKey, meIdNormalised);
+                                    const voterJid = getKeyAuthor(msg.key, meIdNormalised);
+                                    const pollEncKey = pollMsg.messageContextInfo?.messageSecret!;
+
+                                    const voteMsg = decryptPollVote(
+                                        pollUpdateMessage.vote as any,
+                                        {
+                                            pollEncKey,
+                                            pollCreatorJid,
+                                            pollMsgId: creationMsgKey.id!,
+                                            voterJid,
+                                        }
+                                    );
+
+                                    if (voteMsg.selectedOptions && voteMsg.selectedOptions.length > 0) {
+                                        const selectedOption = voteMsg.selectedOptions[0];
+                                        await this.handleAgendaPollResponse(selectedOption as any, citaId, msg.key.remoteJid!);
+                                    }
+                                }
+                            } catch (err) {
+                                console.error('[Chatbot] [CURARE] Error processing poll vote:', err);
+                            }
+                        }
+
+                        await this.handleMessage(msg);
+                    } catch (msgErr) {
+                        console.error(`[Chatbot] [CURARE] Error procesando mensaje entrante id=${msg?.key?.id} from=${msg?.key?.remoteJid}:`, msgErr);
+                    }
                 }
             });
 
@@ -471,10 +486,29 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
     private async useDatabaseAuthState(clinicId: number = 1) {
         const { BufferJSON, initAuthCreds } = await import('@whiskeysockets/baileys');
         let creds: any;
+        const keyLocks = new Map<string, Promise<any>>();
 
-        const sessionCreds = await this.whatsappSessionRepository.findOne({
-            where: { type: 'creds' }
+        const runSerialized = async <T>(lockKey: string, fn: () => Promise<T>): Promise<T> => {
+            const prev = keyLocks.get(lockKey) || Promise.resolve();
+            const next = prev.catch(() => undefined).then(fn);
+            keyLocks.set(lockKey, next);
+            try {
+                return await next;
+            } finally {
+                if (keyLocks.get(lockKey) === next) {
+                    keyLocks.delete(lockKey);
+                }
+            }
+        };
+
+        const credsRows = await this.whatsappSessionRepository.find({
+            where: { type: 'creds' },
+            order: { id: 'DESC' }
         });
+        const sessionCreds = credsRows[0];
+        if (credsRows.length > 1) {
+            await this.whatsappSessionRepository.remove(credsRows.slice(1));
+        }
 
         if (sessionCreds) {
             creds = JSON.parse(JSON.stringify(sessionCreds.data), BufferJSON.reviver);
@@ -483,20 +517,26 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
         }
 
         const saveCreds = async () => {
-            const existing = await this.whatsappSessionRepository.findOne({
-                where: { type: 'creds' }
-            });
-            const serializedCreds = JSON.parse(JSON.stringify(creds, BufferJSON.replacer));
-            if (existing) {
-                existing.data = serializedCreds;
-                await this.whatsappSessionRepository.save(existing);
-            } else {
-                const newSession = this.whatsappSessionRepository.create({
-                    type: 'creds',
-                    data: serializedCreds
+            await runSerialized('creds', async () => {
+                const existingRows = await this.whatsappSessionRepository.find({
+                    where: { type: 'creds' },
+                    order: { id: 'DESC' }
                 });
-                await this.whatsappSessionRepository.save(newSession);
-            }
+                const serializedCreds = JSON.parse(JSON.stringify(creds, BufferJSON.replacer));
+                if (existingRows.length > 0) {
+                    existingRows[0].data = serializedCreds;
+                    await this.whatsappSessionRepository.save(existingRows[0]);
+                    if (existingRows.length > 1) {
+                        await this.whatsappSessionRepository.remove(existingRows.slice(1));
+                    }
+                } else {
+                    const newSession = this.whatsappSessionRepository.create({
+                        type: 'creds',
+                        data: serializedCreds
+                    });
+                    await this.whatsappSessionRepository.save(newSession);
+                }
+            });
         };
 
         return {
@@ -509,10 +549,14 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                             ids.map(async (id) => {
                                 const typeKey = `key-${type}`;
                                 const key = await this.whatsappSessionRepository.findOne({
-                                    where: { type: typeKey, keyId: id }
+                                    where: { type: typeKey, keyId: id },
+                                    order: { id: 'DESC' }
                                 });
                                 if (key) {
                                     let value = JSON.parse(JSON.stringify(key.data), BufferJSON.reviver);
+                                    if (type === 'app-state-sync-key' && value) {
+                                        value = proto.Message.AppStateSyncKeyData.fromObject(value);
+                                    }
                                     data[id] = value;
                                 }
                             })
@@ -524,28 +568,34 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                             for (const id in data[type]) {
                                 const value = data[type][id];
                                 const typeKey = `key-${type}`;
-                                const existing = await this.whatsappSessionRepository.findOne({
-                                    where: { type: typeKey, keyId: id }
-                                });
+                                await runSerialized(`${typeKey}:${id}`, async () => {
+                                    const existingRows = await this.whatsappSessionRepository.find({
+                                        where: { type: typeKey, keyId: id },
+                                        order: { id: 'DESC' }
+                                    });
 
-                                if (value) {
-                                    const serialized = JSON.parse(JSON.stringify(value, BufferJSON.replacer));
-                                    if (existing) {
-                                        existing.data = serialized;
-                                        await this.whatsappSessionRepository.save(existing);
+                                    if (value) {
+                                        const serialized = JSON.parse(JSON.stringify(value, BufferJSON.replacer));
+                                        if (existingRows.length > 0) {
+                                            existingRows[0].data = serialized;
+                                            await this.whatsappSessionRepository.save(existingRows[0]);
+                                            if (existingRows.length > 1) {
+                                                await this.whatsappSessionRepository.remove(existingRows.slice(1));
+                                            }
+                                        } else {
+                                            const newKey = this.whatsappSessionRepository.create({
+                                                type: typeKey,
+                                                keyId: id,
+                                                data: serialized
+                                            });
+                                            await this.whatsappSessionRepository.save(newKey);
+                                        }
                                     } else {
-                                        const newKey = this.whatsappSessionRepository.create({
-                                            type: typeKey,
-                                            keyId: id,
-                                            data: serialized
-                                        });
-                                        await this.whatsappSessionRepository.save(newKey);
+                                        if (existingRows.length > 0) {
+                                            await this.whatsappSessionRepository.remove(existingRows);
+                                        }
                                     }
-                                } else {
-                                    if (existing) {
-                                        await this.whatsappSessionRepository.remove(existing);
-                                    }
-                                }
+                                });
                             }
                         }
                     }
