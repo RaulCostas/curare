@@ -10,8 +10,14 @@ export class FichaMedica {
     @Column({ default: false })
     alergia_anestesicos: boolean;
 
+    @Column({ type: 'text', nullable: true })
+    alergia_anestesicos_detalle: string;
+
     @Column({ default: false })
     alergias_drogas: boolean;
+
+    @Column({ type: 'text', nullable: true })
+    alergias_drogas_detalle: string;
 
     @Column({ default: false })
     hepatitis: boolean;

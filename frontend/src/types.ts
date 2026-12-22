@@ -453,7 +453,9 @@ export interface Paciente {
 export interface FichaMedica {
     id?: number;
     alergia_anestesicos?: boolean;
+    alergia_anestesicos_detalle?: string;
     alergias_drogas: boolean;
+    alergias_drogas_detalle?: string;
     hepatitis: boolean;
     asma: boolean;
     diabetes: boolean;

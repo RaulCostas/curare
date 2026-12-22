@@ -70,7 +70,9 @@ const PacienteForm: React.FC<PacienteFormProps> = ({ isOpen, onClose, id, onSave
         forma_pago: '',
         fichaMedica: {
             alergia_anestesicos: false,
+            alergia_anestesicos_detalle: '',
             alergias_drogas: false,
+            alergias_drogas_detalle: '',
             hepatitis: false,
             asma: false,
             diabetes: false,
@@ -572,16 +574,43 @@ const PacienteForm: React.FC<PacienteFormProps> = ({ isOpen, onClose, id, onSave
                                         ['ulcera_gastroduodenal', 'Úlcera Gastroduodenal'],
                                         ['enfermedades_tiroides', 'Enfermedades Tiroideas'],
                                     ].map(([field, label]) => (
-                                        <label key={field} className="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-gray-50 dark:bg-gray-700/50 hover:bg-gray-100 dark:hover:bg-gray-700">
-                                            <input
-                                                type="checkbox"
-                                                name={`fichaMedica.${field}`}
-                                                checked={(formData.fichaMedica as any)[field]}
-                                                onChange={handleChange}
-                                                className="w-4 h-4 text-blue-600 rounded"
-                                            />
-                                            <span className="font-medium text-gray-700 dark:text-gray-300">{label}</span>
-                                        </label>
+                                        <div key={field} className={`p-2 rounded-lg transition-colors ${
+                                            (field === 'alergia_anestesicos' || field === 'alergias_drogas') && (formData.fichaMedica as any)[field]
+                                                ? 'bg-red-50 dark:bg-red-950/40 border border-red-400 dark:border-red-600'
+                                                : 'bg-gray-50 dark:bg-gray-700/50 hover:bg-gray-100 dark:hover:bg-gray-700'
+                                        }`}>
+                                            <label className="flex items-center gap-2 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    name={`fichaMedica.${field}`}
+                                                    checked={Boolean((formData.fichaMedica as any)[field])}
+                                                    onChange={(e) => {
+                                                        handleChange(e);
+                                                        if (!e.target.checked && field === 'alergia_anestesicos') {
+                                                            setFormData(prev => ({ ...prev, fichaMedica: { ...prev.fichaMedica, alergia_anestesicos: false, alergia_anestesicos_detalle: '' } }));
+                                                        } else if (!e.target.checked && field === 'alergias_drogas') {
+                                                            setFormData(prev => ({ ...prev, fichaMedica: { ...prev.fichaMedica, alergias_drogas: false, alergias_drogas_detalle: '' } }));
+                                                        }
+                                                    }}
+                                                    className="w-4 h-4 text-blue-600 rounded"
+                                                />
+                                                <span className={`font-medium ${
+                                                    (field === 'alergia_anestesicos' || field === 'alergias_drogas') && (formData.fichaMedica as any)[field]
+                                                        ? 'text-red-700 dark:text-red-300 font-bold'
+                                                        : 'text-gray-700 dark:text-gray-300'
+                                                }`}>{label}</span>
+                                            </label>
+                                            {(field === 'alergia_anestesicos' || field === 'alergias_drogas') && Boolean((formData.fichaMedica as any)[field]) && (
+                                                <input
+                                                    type="text"
+                                                    name={`fichaMedica.${field === 'alergia_anestesicos' ? 'alergia_anestesicos_detalle' : 'alergias_drogas_detalle'}`}
+                                                    value={(formData.fichaMedica as any)[field === 'alergia_anestesicos' ? 'alergia_anestesicos_detalle' : 'alergias_drogas_detalle'] || ''}
+                                                    onChange={handleChange}
+                                                    placeholder={field === 'alergia_anestesicos' ? 'Especifique a qué anestésicos...' : 'Especifique a qué medicamentos/drogas...'}
+                                                    className="mt-2 w-full px-3 py-1.5 rounded-lg border border-red-400 dark:border-red-500 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+                                                />
+                                            )}
+                                        </div>
                                     ))}
                                 </div>
                                 <div className="pt-2">

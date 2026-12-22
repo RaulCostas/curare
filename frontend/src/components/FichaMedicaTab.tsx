@@ -55,7 +55,9 @@ const FichaMedicaTab: React.FC<FichaMedicaTabProps> = ({ pacienteId, onUpdateSuc
     // Estado editable de los campos de la tabla ficha_medica
     const [ficha, setFicha] = useState<FichaMedica>({
         alergia_anestesicos: false,
+        alergia_anestesicos_detalle: '',
         alergias_drogas: false,
+        alergias_drogas_detalle: '',
         hepatitis: false,
         asma: false,
         diabetes: false,
@@ -148,7 +150,17 @@ const FichaMedicaTab: React.FC<FichaMedicaTabProps> = ({ pacienteId, onUpdateSuc
     };
 
     const handleFichaCheckboxChange = (field: keyof FichaMedica) => {
-        setFicha(prev => ({ ...prev, [field]: !prev[field] }));
+        setFicha(prev => {
+            const nextVal = !prev[field];
+            const updated: FichaMedica = { ...prev, [field]: nextVal };
+            if (field === 'alergia_anestesicos' && !nextVal) {
+                updated.alergia_anestesicos_detalle = '';
+            }
+            if (field === 'alergias_drogas' && !nextVal) {
+                updated.alergias_drogas_detalle = '';
+            }
+            return updated;
+        });
     };
 
     const handleCancelEdit = () => {
@@ -842,32 +854,88 @@ const FichaMedicaTab: React.FC<FichaMedicaTabProps> = ({ pacienteId, onUpdateSuc
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {enfermedadesChecklist.map(item => {
                         const isChecked = Boolean(ficha[item.key]);
+                        const isCriticalAllergy = item.key === 'alergia_anestesicos' || item.key === 'alergias_drogas';
+                        const detailField: keyof FichaMedica | null =
+                            item.key === 'alergia_anestesicos'
+                                ? 'alergia_anestesicos_detalle'
+                                : item.key === 'alergias_drogas'
+                                    ? 'alergias_drogas_detalle'
+                                    : null;
+                        const detailValue = detailField ? String(ficha[detailField] || '') : '';
+                        const detailPlaceholder = item.key === 'alergia_anestesicos'
+                            ? 'Especifique a qué anestésicos (ej. Lidocaína, Mepivacaína)...'
+                            : 'Especifique a qué medicamentos/drogas (ej. Penicilina, Ibuprofeno)...';
+
                         return (
                             <div
                                 key={item.key}
                                 onClick={() => isEditing && handleFichaCheckboxChange(item.key)}
-                                className={`p-3.5 rounded-xl border transition-all ${isEditing ? 'cursor-pointer hover:border-rose-400' : ''} ${isChecked
-                                        ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-700/50 text-rose-900 dark:text-rose-200'
-                                        : 'bg-gray-50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'
-                                    }`}
+                                className={`p-3.5 rounded-xl border transition-all ${isEditing ? 'cursor-pointer hover:border-rose-400' : ''} ${
+                                    isChecked && isCriticalAllergy
+                                        ? 'bg-red-50 dark:bg-red-950/40 border-2 border-red-500 dark:border-red-500/80 text-red-900 dark:text-red-100 shadow-sm shadow-red-500/15'
+                                        : isChecked
+                                            ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-700/50 text-rose-900 dark:text-rose-200'
+                                            : 'bg-gray-50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'
+                                }`}
                             >
                                 <div className="flex items-start gap-3">
                                     <input
                                         type="checkbox"
                                         disabled={!isEditing}
                                         checked={isChecked}
+                                        onClick={(e) => e.stopPropagation()}
                                         onChange={() => handleFichaCheckboxChange(item.key)}
                                         className="mt-0.5 h-4 w-4 text-rose-600 rounded focus:ring-rose-500 cursor-pointer"
                                     />
-                                    <div>
-                                        <span className={`text-xs font-bold block ${isChecked ? 'text-rose-700 dark:text-rose-300' : 'text-gray-700 dark:text-gray-300'}`}>
-                                            {item.label}
-                                        </span>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className={`text-xs font-bold block ${
+                                                isChecked && isCriticalAllergy
+                                                    ? 'text-red-700 dark:text-red-300'
+                                                    : isChecked
+                                                        ? 'text-rose-700 dark:text-rose-300'
+                                                        : 'text-gray-700 dark:text-gray-300'
+                                            }`}>
+                                                {item.label}
+                                            </span>
+                                            {isChecked && isCriticalAllergy && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-red-600 text-white animate-pulse flex-shrink-0">
+                                                    ⚠ Alerta
+                                                </span>
+                                            )}
+                                        </div>
                                         <span className="text-[10px] text-gray-400 block leading-tight mt-0.5">
                                             {item.desc}
                                         </span>
                                     </div>
                                 </div>
+
+                                {detailField && isChecked && (
+                                    isEditing ? (
+                                        <div className="mt-2.5 pt-2 border-t border-red-200/80 dark:border-red-800/70" onClick={(e) => e.stopPropagation()}>
+                                            <label className="text-[10px] font-bold uppercase tracking-wide block mb-1 text-red-700 dark:text-red-300">
+                                                ¿A qué tiene alergia?
+                                            </label>
+                                            <input
+                                                type="text"
+                                                name={detailField}
+                                                value={detailValue}
+                                                onChange={handleFichaInputChange}
+                                                placeholder={detailPlaceholder}
+                                                className="w-full px-2.5 py-1.5 rounded-lg border border-red-400 dark:border-red-500 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+                                            />
+                                        </div>
+                                    ) : (
+                                        <div className="mt-2.5 px-2.5 py-1.5 rounded-lg bg-red-100/90 dark:bg-red-900/50 border border-red-300 dark:border-red-700/70">
+                                            <span className="text-[10px] font-extrabold uppercase text-red-700 dark:text-red-300 block">
+                                                Alérgico a:
+                                            </span>
+                                            <span className="text-xs font-bold text-red-900 dark:text-white break-words">
+                                                {detailValue.trim() || 'No especificado'}
+                                            </span>
+                                        </div>
+                                    )
+                                )}
                             </div>
                         );
                     })}

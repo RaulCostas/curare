@@ -112,7 +112,9 @@ const PacienteCreateView: React.FC = () => {
         // Ficha Medica CURARE
         fichaMedica: {
             alergia_anestesicos: false,
+            alergia_anestesicos_detalle: '',
             alergias_drogas: false,
+            alergias_drogas_detalle: '',
             hepatitis: false,
             asma: false,
             diabetes: false,
@@ -787,12 +789,50 @@ const PacienteCreateView: React.FC = () => {
                                     { key: 'sinusitis', label: 'SINUSITIS' },
                                     { key: 'ulcera_gastroduodenal', label: 'ÚLCERA GASTRODUODENAL' },
                                     { key: 'enfermedades_tiroides', label: 'ENFERMEDADES DE TIROIDES' },
-                                ].map((item) => (
-                                    <label key={item.key} className="flex items-center gap-2 cursor-pointer">
-                                        <input type="checkbox" name={`fichaMedica.${item.key}`} checked={(formData.fichaMedica as any)[item.key]} onChange={(e) => setFormData({ ...formData, fichaMedica: { ...formData.fichaMedica, [item.key]: e.target.checked } })} className="w-4 h-4 text-blue-600 focus:ring-blue-500 rounded-lg border-gray-300" />
-                                        <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300 uppercase">{item.label}</span>
-                                    </label>
-                                ))}
+                                ].map((item) => {
+                                    const isChecked = Boolean((formData.fichaMedica as any)[item.key]);
+                                    const isAllergy = item.key === 'alergia_anestesicos' || item.key === 'alergias_drogas';
+                                    const detailKey = item.key === 'alergia_anestesicos' ? 'alergia_anestesicos_detalle' : 'alergias_drogas_detalle';
+                                    const detailPlaceholder = item.key === 'alergia_anestesicos'
+                                        ? 'Especifique a qué anestésicos...'
+                                        : 'Especifique a qué medicamentos/drogas...';
+
+                                    return (
+                                        <div key={item.key} className="flex flex-col gap-1.5">
+                                            <label className="flex items-center gap-2 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    name={`fichaMedica.${item.key}`}
+                                                    checked={isChecked}
+                                                    onChange={(e) => {
+                                                        const checked = e.target.checked;
+                                                        setFormData({
+                                                            ...formData,
+                                                            fichaMedica: {
+                                                                ...formData.fichaMedica,
+                                                                [item.key]: checked,
+                                                                ...(item.key === 'alergia_anestesicos' && !checked ? { alergia_anestesicos_detalle: '' } : {}),
+                                                                ...(item.key === 'alergias_drogas' && !checked ? { alergias_drogas_detalle: '' } : {}),
+                                                            }
+                                                        });
+                                                    }}
+                                                    className="w-4 h-4 text-blue-600 focus:ring-blue-500 rounded-lg border-gray-300"
+                                                />
+                                                <span className={`text-[11px] font-bold uppercase ${isAllergy && isChecked ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-gray-300'}`}>{item.label}</span>
+                                            </label>
+                                            {isAllergy && isChecked && (
+                                                <input
+                                                    type="text"
+                                                    name={`fichaMedica.${detailKey}`}
+                                                    value={(formData.fichaMedica as any)[detailKey] || ''}
+                                                    onChange={handleChange}
+                                                    placeholder={detailPlaceholder}
+                                                    className="w-full px-2.5 py-1.5 border rounded-lg text-xs bg-white text-gray-900 dark:bg-gray-700 dark:text-white border-red-400 dark:border-red-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+                                                />
+                                            )}
+                                        </div>
+                                    );
+                                })}
                             </div>
 
                             <div className="flex flex-col gap-1 items-start">

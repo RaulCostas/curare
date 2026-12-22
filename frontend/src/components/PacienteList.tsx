@@ -672,8 +672,8 @@ const PacienteList: React.FC = () => {
                                 <div class="ficha-section">
                                     <h2>Antecedentes Médicos</h2>
                                     <div class="checkbox-grid">
-                                        <div class="checkbox-item"><span style="font-size: 16px;">${checkIcon(ficha.alergia_anestesicos)}</span> Alergia Anestésicos</div>
-                                        <div class="checkbox-item"><span style="font-size: 16px;">${checkIcon(ficha.alergias_drogas)}</span> Alergia Drogas</div>
+                                        <div class="checkbox-item"><span style="font-size: 16px;">${checkIcon(ficha.alergia_anestesicos)}</span> Alergia Anestésicos${ficha.alergia_anestesicos && ficha.alergia_anestesicos_detalle ? ` (${ficha.alergia_anestesicos_detalle})` : ''}</div>
+                                        <div class="checkbox-item"><span style="font-size: 16px;">${checkIcon(ficha.alergias_drogas)}</span> Alergia Drogas${ficha.alergias_drogas && ficha.alergias_drogas_detalle ? ` (${ficha.alergias_drogas_detalle})` : ''}</div>
                                         <div class="checkbox-item"><span style="font-size: 16px;">${checkIcon(ficha.hepatitis)}</span> Hepatitis</div>
                                         <div class="checkbox-item"><span style="font-size: 16px;">${checkIcon(ficha.asma)}</span> Asma</div>
                                         <div class="checkbox-item"><span style="font-size: 16px;">${checkIcon(ficha.diabetes)}</span> Diabetes</div>

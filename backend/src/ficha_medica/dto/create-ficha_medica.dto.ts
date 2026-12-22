@@ -5,9 +5,17 @@ export class CreateFichaMedicaDto {
     @IsOptional()
     alergia_anestesicos?: boolean;
 
+    @IsString()
+    @IsOptional()
+    alergia_anestesicos_detalle?: string;
+
     @IsBoolean()
     @IsOptional()
     alergias_drogas?: boolean;
+
+    @IsString()
+    @IsOptional()
+    alergias_drogas_detalle?: string;
 
     @IsBoolean()
     @IsOptional()

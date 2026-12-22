@@ -18,7 +18,7 @@ import PacienteTabDocumentos from './PacienteTabDocumentos';
 import { formatCurrency } from '../utils/formatters';
 import {
     User, Calendar, FileText, CreditCard, Image as ImageIcon, ClipboardList,
-    ArrowLeft, Edit, Activity, Heart, CheckCircle, PlusSquare, FileCheck, Files, Sparkles
+    ArrowLeft, Edit, Activity, Heart, CheckCircle, PlusSquare, FileCheck, Files, Sparkles, AlertTriangle
 } from 'lucide-react';
 
 type TabType = 'ficha-medica' | 'citas' | 'presupuestos' | 'historia-clinica' | 'pagos' | 'imagenes' | 'estudios-complementarios' | 'propuestas' | 'recetario' | 'odontograma' | 'informes' | 'consentimientos' | 'documentos';
@@ -296,6 +296,50 @@ const PacientePerfilView: React.FC = () => {
                     ))}
                 </div>
             </div>
+
+            {/* ── Alerta Crítica de Alergias (Visible en todo el perfil del paciente) ── */}
+            {(paciente?.fichaMedica?.alergia_anestesicos || paciente?.fichaMedica?.alergias_drogas) && (
+                <div className="mb-4 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-red-700 dark:from-red-700 dark:via-rose-700 dark:to-red-800 text-white p-4 shadow-lg shadow-red-600/25 border-2 border-red-300 dark:border-red-400/70">
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                        <div className="flex items-center gap-3 flex-shrink-0">
+                            <div className="w-11 h-11 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center animate-pulse ring-2 ring-white/40">
+                                <AlertTriangle size={24} className="text-yellow-300" />
+                            </div>
+                            <div>
+                                <div className="text-[10px] font-black uppercase tracking-widest text-yellow-200 leading-none">
+                                    Atención Clínica Importante
+                                </div>
+                                <div className="text-base sm:text-lg font-black tracking-tight leading-snug">
+                                    ¡PACIENTE CON ALERGIAS REGISTRADAS!
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2.5 sm:ml-auto w-full sm:w-auto">
+                            {paciente?.fichaMedica?.alergia_anestesicos && (
+                                <div className="flex-1 sm:flex-initial bg-white/15 backdrop-blur-sm border border-white/30 rounded-xl px-3.5 py-2">
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-yellow-200 flex items-center gap-1.5">
+                                        <span>💉</span> Alergia a Anestésicos
+                                    </div>
+                                    <div className="text-sm font-bold text-white mt-0.5">
+                                        {paciente.fichaMedica.alergia_anestesicos_detalle?.trim() || 'Sí (sin especificar detalle)'}
+                                    </div>
+                                </div>
+                            )}
+                            {paciente?.fichaMedica?.alergias_drogas && (
+                                <div className="flex-1 sm:flex-initial bg-white/15 backdrop-blur-sm border border-white/30 rounded-xl px-3.5 py-2">
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-yellow-200 flex items-center gap-1.5">
+                                        <span>💊</span> Alergia a Medicamentos / Drogas
+                                    </div>
+                                    <div className="text-sm font-bold text-white mt-0.5">
+                                        {paciente.fichaMedica.alergias_drogas_detalle?.trim() || 'Sí (sin especificar detalle)'}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* ── Tab Bar ─────────────────────────────────────────────────────── */}
             <div
