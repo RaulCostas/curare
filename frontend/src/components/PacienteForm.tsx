@@ -562,7 +562,7 @@ const PacienteForm: React.FC<PacienteFormProps> = ({ isOpen, onClose, id, onSave
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
                                     {[
                                         ['alergia_anestesicos', 'Alergia a Anestésicos'],
-                                        ['alergias_drogas', 'Alergia a Medicamentos / Drogas'],
+                                        ['alergias_drogas', 'Alergias a Medicamentos, Drogas / Alimentos'],
                                         ['hepatitis', 'Hepatitis'],
                                         ['asma', 'Asma'],
                                         ['diabetes', 'Diabetes'],
@@ -606,7 +606,7 @@ const PacienteForm: React.FC<PacienteFormProps> = ({ isOpen, onClose, id, onSave
                                                     name={`fichaMedica.${field === 'alergia_anestesicos' ? 'alergia_anestesicos_detalle' : 'alergias_drogas_detalle'}`}
                                                     value={(formData.fichaMedica as any)[field === 'alergia_anestesicos' ? 'alergia_anestesicos_detalle' : 'alergias_drogas_detalle'] || ''}
                                                     onChange={handleChange}
-                                                    placeholder={field === 'alergia_anestesicos' ? 'Especifique a qué anestésicos...' : 'Especifique a qué medicamentos/drogas...'}
+                                                    placeholder={field === 'alergia_anestesicos' ? 'Especifique a qué anestésicos...' : 'Especifique a qué medicamentos, drogas o alimentos...'}
                                                     className="mt-2 w-full px-3 py-1.5 rounded-lg border border-red-400 dark:border-red-500 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
                                                 />
                                             )}

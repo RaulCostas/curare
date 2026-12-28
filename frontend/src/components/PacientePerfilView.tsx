@@ -329,7 +329,7 @@ const PacientePerfilView: React.FC = () => {
                             {paciente?.fichaMedica?.alergias_drogas && (
                                 <div className="flex-1 sm:flex-initial bg-white/15 backdrop-blur-sm border border-white/30 rounded-xl px-3.5 py-2">
                                     <div className="text-[10px] font-black uppercase tracking-wider text-yellow-200 flex items-center gap-1.5">
-                                        <span>💊</span> Alergia a Medicamentos / Drogas
+                                        <span>💊</span> Alergias a Medicamentos, Drogas / Alimentos
                                     </div>
                                     <div className="text-sm font-bold text-white mt-0.5">
                                         {paciente.fichaMedica.alergias_drogas_detalle?.trim() || 'Sí (sin especificar detalle)'}

@@ -71,6 +71,7 @@ import ConsentimientosPlantillasList from './components/ConsentimientosPlantilla
 import DocumentosGeneralesList from './components/DocumentosGeneralesList';
 
 import { ThemeProvider } from './context/ThemeContext';
+import AutoUpdateWatcher from './components/AutoUpdateWatcher';
 
 function App() {
     return (
@@ -78,6 +79,7 @@ function App() {
             <ChatProvider>
                 <CorreosProvider>
                     <ThemeProvider>
+                        <AutoUpdateWatcher />
                         <Routes>
                             <Route path="/login" element={<Login />} />
                             <Route path="/registro-paciente" element={<RegistroPacienteView />} />

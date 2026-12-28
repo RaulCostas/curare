@@ -243,7 +243,7 @@ const FichaMedicaTab: React.FC<FichaMedicaTabProps> = ({ pacienteId, onUpdateSuc
 
     const enfermedadesChecklist: { key: keyof FichaMedica; label: string; desc: string }[] = [
         { key: 'alergia_anestesicos', label: 'Alergia a Anestésicos', desc: 'Reacción adversa o alergia previa a anestesia' },
-        { key: 'alergias_drogas', label: 'Alergia a Medicamentos / Drogas', desc: 'Alergias a antibióticos, analgésicos u otros' },
+        { key: 'alergias_drogas', label: 'Alergias a Medicamentos, Drogas / Alimentos', desc: 'Alergias a antibióticos, analgésicos, drogas o alimentos' },
         { key: 'hipertension', label: 'Hipertensión Arterial', desc: 'Presión arterial elevada' },
         { key: 'diabetes', label: 'Diabetes', desc: 'Trastorno de glucosa en sangre' },
         { key: 'asma', label: 'Asma / Afección Pulmonar', desc: 'Problemas respiratorios o de asma' },
@@ -864,7 +864,7 @@ const FichaMedicaTab: React.FC<FichaMedicaTabProps> = ({ pacienteId, onUpdateSuc
                         const detailValue = detailField ? String(ficha[detailField] || '') : '';
                         const detailPlaceholder = item.key === 'alergia_anestesicos'
                             ? 'Especifique a qué anestésicos (ej. Lidocaína, Mepivacaína)...'
-                            : 'Especifique a qué medicamentos/drogas (ej. Penicilina, Ibuprofeno)...';
+                            : 'Especifique a qué medicamentos, drogas o alimentos (ej. Penicilina, Ibuprofeno, Mariscos)...';
 
                         return (
                             <div

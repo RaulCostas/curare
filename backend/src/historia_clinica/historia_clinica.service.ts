@@ -177,7 +177,9 @@ export class HistoriaClinicaService {
         });
     }
 
-    async findTrabajosNoPagados(doctorId: number, page: number = 1, limit: number = 10, search?: string) {
+    async findTrabajosNoPagados(doctorId: number, page: number = 1, limit: number = 10, search?: string, sortOrder?: string) {
+        const dir: 'ASC' | 'DESC' = sortOrder?.toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+
         const queryBuilder = this.historiaClinicaRepository.createQueryBuilder('hc')
             .leftJoinAndSelect('hc.paciente', 'paciente')
             .leftJoinAndSelect('hc.doctor', 'doctor')
@@ -188,8 +190,8 @@ export class HistoriaClinicaService {
             .andWhere('hc.pagado = :pagado', { pagado: 'NO' })
             .andWhere('hc.estadoTratamiento = :estadoTratamiento', { estadoTratamiento: 'terminado' })
             .andWhere('COALESCE(hc.precio, 0) > 0')
-            .orderBy('hc.fecha', 'DESC')
-            .addOrderBy('hc.id', 'DESC');
+            .orderBy('hc.fecha', dir, 'NULLS LAST')
+            .addOrderBy('hc.id', dir);
 
         this.applyTrabajosSearchFilter(queryBuilder, search);
 
@@ -222,73 +224,115 @@ export class HistoriaClinicaService {
         };
     }
 
-    async findTrabajosPagados(doctorId: number, page: number = 1, limit: number = 10, search?: string) {
-        const queryBuilder = this.historiaClinicaRepository.createQueryBuilder('hc')
-            .leftJoinAndSelect('hc.paciente', 'paciente')
-            .leftJoinAndSelect('hc.doctor', 'doctor')
-            .leftJoinAndSelect('hc.especialidad', 'especialidad')
-            .leftJoinAndSelect('hc.proformaDetalle', 'proformaDetalle')
-            .leftJoinAndSelect('proformaDetalle.arancel', 'arancel')
-            .leftJoinAndSelect('hc.pagosDetalleDoctores', 'pagosDetalle')
-            .leftJoinAndSelect('pagosDetalle.pago', 'pagoDoctor')
+    async findTrabajosPagados(doctorId: number, page: number = 1, limit: number = 10, search?: string, sortOrder?: string) {
+        const dir: 'ASC' | 'DESC' = sortOrder?.toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+
+        // 1. Obtener todos los IDs ordenados estrictamente por fecha de pago efectiva (COALESCE(MAX(pagoDoctor.fecha), hc.fecha))
+        //    evitando problemas de paginación de TypeORM con joins 1:N y NULLS FIRST en PostgreSQL
+        const orderedIdsQuery = this.historiaClinicaRepository.createQueryBuilder('hc')
+            .leftJoin('hc.paciente', 'paciente')
+            .leftJoin('hc.proformaDetalle', 'proformaDetalle')
+            .leftJoin('proformaDetalle.arancel', 'arancel')
+            .leftJoin('hc.pagosDetalleDoctores', 'pagosDetalle')
+            .leftJoin('pagosDetalle.pago', 'pagoDoctor')
+            .select('hc.id', 'id')
+            .addSelect('COALESCE(MAX(pagoDoctor.fecha), hc.fecha)', 'effective_fecha_pago')
+            .addSelect('hc.fecha', 'hc_fecha')
             .where('hc.doctorId = :doctorId', { doctorId })
             .andWhere('hc.pagado = :pagado', { pagado: 'SI' })
-            .orderBy('pagoDoctor.fecha', 'DESC')
-            .addOrderBy('hc.id', 'DESC');
+            .groupBy('hc.id')
+            .addGroupBy('hc.fecha')
+            .orderBy('effective_fecha_pago', dir, 'NULLS LAST')
+            .addOrderBy('hc_fecha', dir, 'NULLS LAST')
+            .addOrderBy('hc.id', dir);
 
-        this.applyTrabajosSearchFilter(queryBuilder, search);
+        this.applyTrabajosSearchFilter(orderedIdsQuery, search);
+
+        const orderedRaw = await orderedIdsQuery.getRawMany();
+        const total = orderedRaw.length;
 
         const skip = (page - 1) * limit;
-        const [rawResults, total] = await queryBuilder.skip(skip).take(limit).getManyAndCount();
+        const pageIds = orderedRaw.slice(skip, skip + limit).map(r => Number(r.id));
 
-        const data = rawResults.map(hc => {
-            const detallePago = hc.pagosDetalleDoctores?.[0];
-            const fechaPago = detallePago?.pago?.fecha || hc.fecha;
-            const totalNeto = Number(hc.precio) || 0;
-            const descuento = detallePago?.descuento !== undefined && detallePago?.descuento !== null
-                ? Number(detallePago.descuento)
-                : (Number(hc.proformaDetalle?.descuento) || 0);
-            const costoLab = Number(detallePago?.costo_laboratorio) || 0;
-            const discountAmount = (totalNeto * descuento) / 100;
-            const afterDiscount = totalNeto - discountAmount;
-            const subTotal = Math.max(0, Math.round((afterDiscount - costoLab) * 100) / 100);
+        let data: any[] = [];
+        if (pageIds.length > 0) {
+            const hydrated = await this.historiaClinicaRepository.createQueryBuilder('hc')
+                .leftJoinAndSelect('hc.paciente', 'paciente')
+                .leftJoinAndSelect('hc.doctor', 'doctor')
+                .leftJoinAndSelect('hc.especialidad', 'especialidad')
+                .leftJoinAndSelect('hc.proformaDetalle', 'proformaDetalle')
+                .leftJoinAndSelect('proformaDetalle.arancel', 'arancel')
+                .leftJoinAndSelect('hc.pagosDetalleDoctores', 'pagosDetalle')
+                .leftJoinAndSelect('pagosDetalle.pago', 'pagoDoctor')
+                .where('hc.id IN (:...pageIds)', { pageIds })
+                .getMany();
 
-            return {
-                id: hc.id,
-                fechaCita: hc.fecha,
-                fechaPago,
-                paciente: hc.paciente,
-                tratamiento: hc.tratamiento || hc.proformaDetalle?.arancel?.detalle || 'Sin tratamiento',
-                pieza: hc.pieza || '',
-                cantidad: hc.cantidad || 1,
-                totalNeto,
-                descuento,
-                costoLab,
-                subTotal,
-                pagoId: detallePago?.pago?.id || null,
-                formaPago: detallePago?.forma_pago_paciente || ''
-            };
-        });
+            const byId = new Map(hydrated.map(item => [item.id, item]));
+            const rawResults = pageIds
+                .map(id => byId.get(id))
+                .filter((item): item is HistoriaClinica => Boolean(item));
 
-        // Compute total sums for paid treatments matching criteria
-        const allMatching = await queryBuilder.skip(0).take(100000).getMany();
+            data = rawResults.map(hc => {
+                const detallePago = hc.pagosDetalleDoctores?.[0];
+                const fechaPago = detallePago?.pago?.fecha || hc.fecha;
+                const totalNeto = Number(hc.precio) || 0;
+                const descuento = detallePago?.descuento !== undefined && detallePago?.descuento !== null
+                    ? Number(detallePago.descuento)
+                    : (Number(hc.proformaDetalle?.descuento) || 0);
+                const costoLab = Number(detallePago?.costo_laboratorio) || 0;
+                const discountAmount = (totalNeto * descuento) / 100;
+                const afterDiscount = totalNeto - discountAmount;
+                const subTotal = Math.max(0, Math.round((afterDiscount - costoLab) * 100) / 100);
+
+                return {
+                    id: hc.id,
+                    fechaCita: hc.fecha,
+                    fechaPago,
+                    paciente: hc.paciente,
+                    tratamiento: hc.tratamiento || hc.proformaDetalle?.arancel?.detalle || 'Sin tratamiento',
+                    pieza: hc.pieza || '',
+                    cantidad: hc.cantidad || 1,
+                    totalNeto,
+                    descuento,
+                    costoLab,
+                    subTotal,
+                    pagoId: detallePago?.pago?.id || null,
+                    formaPago: detallePago?.forma_pago_paciente || ''
+                };
+            });
+        }
+
+        // Compute total sums for all paid treatments matching criteria
         let sumSubTotal = 0;
         let sumTotalNeto = 0;
         let sumCostoLab = 0;
 
-        allMatching.forEach(hc => {
-            const d = hc.pagosDetalleDoctores?.[0];
-            const tn = Number(hc.precio) || 0;
-            const desc = d?.descuento !== undefined && d?.descuento !== null
-                ? Number(d.descuento)
-                : (Number(hc.proformaDetalle?.descuento) || 0);
-            const cl = Number(d?.costo_laboratorio) || 0;
-            const discAmt = (tn * desc) / 100;
-            const st = Math.max(0, tn - discAmt - cl);
-            sumTotalNeto += tn;
-            sumCostoLab += cl;
-            sumSubTotal += st;
-        });
+        if (total > 0) {
+            const sumQuery = this.historiaClinicaRepository.createQueryBuilder('hc')
+                .leftJoinAndSelect('hc.proformaDetalle', 'proformaDetalle')
+                .leftJoinAndSelect('hc.pagosDetalleDoctores', 'pagosDetalle')
+                .leftJoin('hc.paciente', 'paciente')
+                .leftJoin('proformaDetalle.arancel', 'arancel')
+                .where('hc.doctorId = :doctorId', { doctorId })
+                .andWhere('hc.pagado = :pagado', { pagado: 'SI' });
+
+            this.applyTrabajosSearchFilter(sumQuery, search);
+            const allMatching = await sumQuery.getMany();
+
+            allMatching.forEach(hc => {
+                const d = hc.pagosDetalleDoctores?.[0];
+                const tn = Number(hc.precio) || 0;
+                const desc = d?.descuento !== undefined && d?.descuento !== null
+                    ? Number(d.descuento)
+                    : (Number(hc.proformaDetalle?.descuento) || 0);
+                const cl = Number(d?.costo_laboratorio) || 0;
+                const discAmt = (tn * desc) / 100;
+                const st = Math.max(0, tn - discAmt - cl);
+                sumTotalNeto += tn;
+                sumCostoLab += cl;
+                sumSubTotal += st;
+            });
+        }
 
         return {
             data,

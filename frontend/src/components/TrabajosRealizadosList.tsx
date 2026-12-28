@@ -8,6 +8,7 @@ import ManualModal, { type ManualSection } from './ManualModal';
 import Pagination from './Pagination';
 import SearchableSelect, { type Option } from './SearchableSelect';
 import { formatCurrency } from '../utils/formatters';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import Swal from 'sweetalert2';
 
 interface TrabajosNoPagadosResponse {
@@ -63,8 +64,10 @@ const TrabajosRealizadosList: React.FC = () => {
     const [sumCostoLabPagados, setSumCostoLabPagados] = useState<number>(0);
     const [sumSubTotalPagados, setSumSubTotalPagados] = useState<number>(0);
 
-    // Search and loading
+    // Search, sorting and loading
     const [searchTerm, setSearchTerm] = useState<string>('');
+    const [sortOrderNoPagados, setSortOrderNoPagados] = useState<'DESC' | 'ASC'>('DESC');
+    const [sortOrderPagados, setSortOrderPagados] = useState<'DESC' | 'ASC'>('DESC');
     const [loading, setLoading] = useState<boolean>(false);
     const [exporting, setExporting] = useState<boolean>(false);
     const [showManual, setShowManual] = useState<boolean>(false);
@@ -113,7 +116,7 @@ const TrabajosRealizadosList: React.FC = () => {
             setSumCostoLabPagados(0);
             setSumSubTotalPagados(0);
         }
-    }, [selectedDoctorId, activeTab, currentPage, searchTerm]);
+    }, [selectedDoctorId, activeTab, currentPage, searchTerm, sortOrderNoPagados, sortOrderPagados]);
 
     const fetchDoctors = async () => {
         try {
@@ -164,7 +167,8 @@ const TrabajosRealizadosList: React.FC = () => {
             const params = new URLSearchParams({
                 doctorId: selectedDoctorId.toString(),
                 page: currentPage.toString(),
-                limit: limit.toString()
+                limit: limit.toString(),
+                sortOrder: sortOrderNoPagados
             });
             if (searchTerm.trim()) params.append('search', searchTerm.trim());
 
@@ -187,7 +191,8 @@ const TrabajosRealizadosList: React.FC = () => {
             const params = new URLSearchParams({
                 doctorId: selectedDoctorId.toString(),
                 page: currentPage.toString(),
-                limit: limit.toString()
+                limit: limit.toString(),
+                sortOrder: sortOrderPagados
             });
             if (searchTerm.trim()) params.append('search', searchTerm.trim());
 
@@ -240,7 +245,8 @@ const TrabajosRealizadosList: React.FC = () => {
         const params = new URLSearchParams({
             doctorId: selectedDoctorId.toString(),
             page: '1',
-            limit: '100000'
+            limit: '100000',
+            sortOrder: tab === 'no-pagados' ? sortOrderNoPagados : sortOrderPagados
         });
         if (searchTerm.trim()) params.append('search', searchTerm.trim());
 
@@ -635,7 +641,40 @@ const TrabajosRealizadosList: React.FC = () => {
                             <thead className="bg-gray-50 dark:bg-gray-700">
                                 <tr>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider text-center w-12">#</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Fecha Cita</th>
+                                    <th
+                                        className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider select-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
+                                        onClick={() => {
+                                            setSortOrderNoPagados(prev => prev === 'DESC' ? 'ASC' : 'DESC');
+                                            setCurrentPage(1);
+                                        }}
+                                        title="Clic para alternar orden DESC / ASC"
+                                    >
+                                        <div className="flex items-center gap-2">
+                                            <span>Fecha Cita</span>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setSortOrderNoPagados(prev => prev === 'DESC' ? 'ASC' : 'DESC');
+                                                    setCurrentPage(1);
+                                                }}
+                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-700 hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors"
+                                                title={`Orden: ${sortOrderNoPagados === 'DESC' ? 'Descendente (más reciente primero)' : 'Ascendente (más antiguo primero)'}. Clic para cambiar.`}
+                                            >
+                                                {sortOrderNoPagados === 'DESC' ? (
+                                                    <>
+                                                        <ArrowDown size={12} strokeWidth={2.5} />
+                                                        <span>DESC</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <ArrowUp size={12} strokeWidth={2.5} />
+                                                        <span>ASC</span>
+                                                    </>
+                                                )}
+                                            </button>
+                                        </div>
+                                    </th>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Paciente</th>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Tratamiento</th>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider text-center">Elemento(s) Dental(es)</th>
@@ -712,7 +751,40 @@ const TrabajosRealizadosList: React.FC = () => {
                             <thead className="bg-gray-50 dark:bg-gray-700">
                                 <tr>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider text-center w-12">#</th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Fecha Pago</th>
+                                    <th
+                                        className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider select-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
+                                        onClick={() => {
+                                            setSortOrderPagados(prev => prev === 'DESC' ? 'ASC' : 'DESC');
+                                            setCurrentPage(1);
+                                        }}
+                                        title="Clic para alternar orden DESC / ASC"
+                                    >
+                                        <div className="flex items-center gap-2">
+                                            <span>Fecha Pago</span>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setSortOrderPagados(prev => prev === 'DESC' ? 'ASC' : 'DESC');
+                                                    setCurrentPage(1);
+                                                }}
+                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-700 hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors"
+                                                title={`Orden: ${sortOrderPagados === 'DESC' ? 'Descendente (más reciente primero)' : 'Ascendente (más antiguo primero)'}. Clic para cambiar.`}
+                                            >
+                                                {sortOrderPagados === 'DESC' ? (
+                                                    <>
+                                                        <ArrowDown size={12} strokeWidth={2.5} />
+                                                        <span>DESC</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <ArrowUp size={12} strokeWidth={2.5} />
+                                                        <span>ASC</span>
+                                                    </>
+                                                )}
+                                            </button>
+                                        </div>
+                                    </th>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Paciente</th>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Tratamiento</th>
                                     <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wider text-center">Elemento(s) Dental(es)</th>

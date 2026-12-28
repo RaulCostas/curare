@@ -748,7 +748,7 @@ const RegistroPacienteView: React.FC = () => {
                             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-3 mb-2">
                                 {[
                                     { key: 'alergia_anestesicos', label: 'ALERGIA A ANESTÉSICOS' },
-                                    { key: 'alergias_drogas', label: 'ALERGIAS A DROGAS' },
+                                    { key: 'alergias_drogas', label: 'ALERGIAS A MEDICAMENTOS, DROGAS / ALIMENTOS' },
                                     { key: 'hepatitis', label: 'HEPATITIS' },
                                     { key: 'asma', label: 'ASMA' },
                                     { key: 'diabetes', label: 'DIABETES' },
@@ -765,7 +765,7 @@ const RegistroPacienteView: React.FC = () => {
                                     const detailKey = item.key === 'alergia_anestesicos' ? 'alergia_anestesicos_detalle' : 'alergias_drogas_detalle';
                                     const detailPlaceholder = item.key === 'alergia_anestesicos'
                                         ? t('Especifique a qué anestésicos...', 'Specify which anesthetics...')
-                                        : t('Especifique a qué medicamentos/drogas...', 'Specify which medications/drugs...');
+                                        : t('Especifique a qué medicamentos, drogas o alimentos...', 'Specify which medications, drugs or foods...');
 
                                     return (
                                         <div key={item.key} className="flex flex-col gap-1.5">
