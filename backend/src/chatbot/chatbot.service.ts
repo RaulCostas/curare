@@ -42,6 +42,8 @@ interface SessionState {
     intentionalDisconnect: boolean;
     initializationStartTime: number | null;
     initializationTimeout: NodeJS.Timeout | null;
+    reconnectTimeout: NodeJS.Timeout | null;
+    reconnectAttempts: number;
     userSessions: Map<string, { type: string, timestamp: number, citaId?: number, attempts?: number }>;
     pollStore: Map<string, { message: any, citaId: number }>;
     processedMessageIds: Set<string>;
@@ -82,6 +84,8 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                 intentionalDisconnect: false,
                 initializationStartTime: null,
                 initializationTimeout: null,
+                reconnectTimeout: null,
+                reconnectAttempts: 0,
                 userSessions: new Map(),
                 pollStore: new Map(),
                 processedMessageIds: new Set(),
@@ -241,14 +245,56 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
         });
     }
 
+    private cleanupSocket(session: SessionState) {
+        if (!session.sock) return;
+        const oldSock = session.sock;
+        session.sock = null;
+        try {
+            oldSock.ev?.removeAllListeners('connection.update');
+            oldSock.ev?.removeAllListeners('creds.update');
+            oldSock.ev?.removeAllListeners('messages.upsert');
+        } catch (e) { }
+        try {
+            oldSock.end(undefined);
+        } catch (e) { }
+    }
+
     async onModuleDestroy() {
-        for (const [clinicId, session] of this.sessions.entries()) {
-            if (session.sock) {
-                try {
-                    session.sock.end(undefined);
-                } catch (e) { }
+        for (const [, session] of this.sessions.entries()) {
+            if (session.initializationTimeout) {
+                clearTimeout(session.initializationTimeout);
+                session.initializationTimeout = null;
             }
+            if (session.reconnectTimeout) {
+                clearTimeout(session.reconnectTimeout);
+                session.reconnectTimeout = null;
+            }
+            session.intentionalDisconnect = true;
+            this.cleanupSocket(session);
         }
+    }
+
+    private scheduleReconnect(session: SessionState, isReplaced: boolean, statusCode?: number, errorMsg?: string) {
+        if (session.reconnectTimeout) {
+            clearTimeout(session.reconnectTimeout);
+            session.reconnectTimeout = null;
+        }
+        const attempt = session.reconnectAttempts;
+        session.reconnectAttempts = Math.min(session.reconnectAttempts + 1, 10);
+
+        const delayMs = isReplaced
+            ? Math.min(15000 + attempt * 5000, 60000)
+            : Math.min(3000 * Math.pow(2, Math.min(attempt, 4)), 30000);
+
+        console.log(`[Chatbot] [CURARE] Programando reconexión en ${delayMs}ms (intento #${attempt + 1}, statusCode=${statusCode ?? 'N/A'}, replaced=${isReplaced}, error="${errorMsg || ''}")`);
+        session.reconnectTimeout = setTimeout(() => {
+            session.reconnectTimeout = null;
+            if (!session.intentionalDisconnect) {
+                this.initialize().catch(err => {
+                    console.error(`[Chatbot] [CURARE] Error en reconexión programada:`, err);
+                });
+            }
+        }, delayMs);
     }
 
     async initialize() {
@@ -257,6 +303,13 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
             console.log(`[Chatbot] [CURARE] Already connected or connecting. Skipping initialization.`);
             return;
         }
+
+        if (session.reconnectTimeout) {
+            clearTimeout(session.reconnectTimeout);
+            session.reconnectTimeout = null;
+        }
+
+        this.cleanupSocket(session);
 
         session.intentionalDisconnect = false;
         session.status = 'connecting';
@@ -272,13 +325,7 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                 session.status = 'disconnected';
                 session.qrCode = null;
                 session.initializationStartTime = null;
-                if (session.sock) {
-                    try {
-                        session.sock.end(undefined);
-                    } catch (error) {
-                        console.error(`[Chatbot] [CURARE] Error ending socket on timeout:`, error);
-                    }
-                }
+                this.cleanupSocket(session);
             }
         }, 60000);
 
@@ -288,7 +335,7 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
             const { version, isLatest } = await fetchLatestBaileysVersion();
             console.log(`[Chatbot] [CURARE] Initializing (WA version: ${version.join('.')}, isLatest: ${isLatest})...`);
 
-            session.sock = makeWASocket({
+            const currentSock = makeWASocket({
                 version,
                 logger: pino({ level: 'error' }) as any,
                 auth: {
@@ -309,10 +356,12 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                     return undefined;
                 }
             });
+            session.sock = currentSock;
 
             console.log(`[Chatbot] [CURARE] Socket created. Setting up event listeners...`);
 
-            session.sock.ev.on('connection.update', async (update: any) => {
+            currentSock.ev.on('connection.update', async (update: any) => {
+                if (session.sock !== currentSock) return;
                 const { connection, lastDisconnect, qr } = update;
                 const elapsed = session.initializationStartTime ? Date.now() - session.initializationStartTime : 0;
                 console.log(`[Chatbot] [CURARE] Connection Update:`, { connection, qr: qr ? 'QR RECEIVED' : 'NO QR', elapsed: `${elapsed}ms` });
@@ -329,9 +378,11 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                 }
 
                 if (connection === 'close') {
-                    const shouldReconnect = (lastDisconnect?.error as any)?.output?.statusCode !== DisconnectReason.loggedOut;
+                    const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
                     const errorMsg = lastDisconnect?.error?.message || 'Unknown error';
-                    console.log(`[Chatbot] [CURARE] Connection closed. Reconnecting:`, shouldReconnect, 'Error:', errorMsg);
+                    const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+                    const isReplaced = statusCode === DisconnectReason.connectionReplaced || /conflict/i.test(errorMsg);
+                    console.log(`[Chatbot] [CURARE] Connection closed. Reconnecting:`, shouldReconnect, 'statusCode:', statusCode, 'Error:', errorMsg);
                     session.status = 'disconnected';
                     session.qrCode = null;
                     session.initializationStartTime = null;
@@ -341,8 +392,10 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                         session.initializationTimeout = null;
                     }
 
+                    this.cleanupSocket(session);
+
                     if (shouldReconnect && !session.intentionalDisconnect) {
-                        this.initialize();
+                        this.scheduleReconnect(session, isReplaced, statusCode, errorMsg);
                     } else {
                         console.log(`[Chatbot] [CURARE] Logged out or Intentional Disconnect.`);
                     }
@@ -351,28 +404,44 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                     session.status = 'connected';
                     session.qrCode = null;
                     session.initializationStartTime = null;
+                    session.reconnectAttempts = 0;
 
                     if (session.initializationTimeout) {
                         clearTimeout(session.initializationTimeout);
                         session.initializationTimeout = null;
                     }
+                    if (session.reconnectTimeout) {
+                        clearTimeout(session.reconnectTimeout);
+                        session.reconnectTimeout = null;
+                    }
                 }
             });
 
-            session.sock.ev.on('creds.update', saveCreds);
+            currentSock.ev.on('creds.update', saveCreds);
 
-            session.sock.ev.on('messages.upsert', async (m: any) => {
-                // Solo procesar mensajes entrantes en tiempo real ('notify'), ignorar sincronización de historial ('append')
-                if (m.type !== 'notify') return;
+            currentSock.ev.on('messages.upsert', async (m: any) => {
+                if (session.sock !== currentSock) return;
 
-                for (const msg of m.messages) {
+                const isNotify = m.type === 'notify';
+                const isAppend = m.type === 'append';
+                if (!isNotify && !isAppend) {
+                    console.log(`[Chatbot] [CURARE] messages.upsert ignorado: type=${m.type}, count=${m.messages?.length || 0}`);
+                    return;
+                }
+
+                console.log(`[Chatbot] [CURARE] messages.upsert recibido: type=${m.type}, count=${m.messages?.length || 0}`);
+
+                const REMINDER_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+                const GENERAL_MAX_AGE_MS = 5 * 60 * 1000;
+
+                for (const msg of m.messages || []) {
                     try {
                         const msgId = msg.key?.id;
 
                         // Si el mensaje llegó sin contenido descifrado (ej. CIPHERTEXT esperando reintento de Baileys),
                         // NO registrarlo en processedMessageIds para que al llegar el reintento descifrado con el mismo ID sí se procese.
                         if (!msg.message || msg.messageStubType) {
-                            console.log(`[Chatbot] [CURARE] Mensaje sin contenido descifrado (stubType=${msg.messageStubType}, params=${JSON.stringify(msg.messageStubParameters || [])}) id=${msgId} from=${msg.key?.remoteJid} fromMe=${msg.key?.fromMe}. Esperando reintento...`);
+                            console.log(`[Chatbot] [CURARE] Mensaje sin contenido descifrado (type=${m.type}, stubType=${msg.messageStubType}, params=${JSON.stringify(msg.messageStubParameters || [])}) id=${msgId} from=${msg.key?.remoteJid} fromMe=${msg.key?.fromMe}. Esperando reintento...`);
                             continue;
                         }
 
@@ -387,19 +456,31 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                             }
                         }
 
-                        // Ignorar mensajes antiguos con más de 5 minutos de antigüedad (ej. tras reconexiones)
                         const rawTs = typeof msg.messageTimestamp === 'object' && msg.messageTimestamp !== null && typeof msg.messageTimestamp.toNumber === 'function'
                             ? msg.messageTimestamp.toNumber()
                             : Number(msg.messageTimestamp);
                         const msgTimestamp = rawTs ? rawTs * 1000 : 0;
                         const ageMs = msgTimestamp ? (Date.now() - msgTimestamp) : 0;
-                        if (msgTimestamp && ageMs > 300000) {
-                            console.log(`[Chatbot] [CURARE] Mensaje ignorado por antigüedad (${Math.round(ageMs / 1000)}s > 300s) id=${msgId} from=${msg.key?.remoteJid}`);
+
+                        // Mensajes 'append' (ej. en cola tras reconexión o historial):
+                        // ignorar mensajes salientes y mensajes con más de 48h; solo permitir respuestas explícitas A/B de recordatorio.
+                        if (isAppend) {
+                            if (msg.key?.fromMe) continue;
+                            if (msgTimestamp && ageMs > REMINDER_MAX_AGE_MS) continue;
+                            await this.handleMessage(msg, { onlyAgendaReminder: true, upsertType: 'append', ageMs });
+                            continue;
+                        }
+
+                        // Mensajes 'notify' antiguos (>5 min): solo permitir respuestas explícitas A/B dentro de las 48h
+                        const isStaleForGeneral = Boolean(msgTimestamp && ageMs > GENERAL_MAX_AGE_MS);
+                        if (msgTimestamp && ageMs > REMINDER_MAX_AGE_MS) {
+                            console.log(`[Chatbot] [CURARE] Mensaje ignorado por antigüedad (${Math.round(ageMs / 1000)}s > 48h) id=${msgId} from=${msg.key?.remoteJid}`);
                             continue;
                         }
 
                         // Mensajes salientes ('fromMe'):
                         if (msg.key.fromMe) {
+                            if (isStaleForGeneral) continue;
                             const outMsgId = msg.key?.id;
                             if (outMsgId && session.botSentMessageIds.has(outMsgId)) {
                                 // Este mensaje fue enviado automáticamente por el propio bot (recordatorio, bienvenida, respuesta, etc.)
@@ -463,7 +544,7 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
                             }
                         }
 
-                        await this.handleMessage(msg);
+                        await this.handleMessage(msg, { onlyAgendaReminder: isStaleForGeneral, upsertType: 'notify', ageMs });
                     } catch (msgErr) {
                         console.error(`[Chatbot] [CURARE] Error procesando mensaje entrante id=${msg?.key?.id} from=${msg?.key?.remoteJid}:`, msgErr);
                     }
@@ -605,7 +686,10 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
         };
     }
 
-    async handleMessage(msg: any) {
+    async handleMessage(msg: any, meta?: { onlyAgendaReminder?: boolean; upsertType?: string; ageMs?: number }) {
+        const onlyAgendaReminder = Boolean(meta?.onlyAgendaReminder);
+        const upsertType = meta?.upsertType || 'notify';
+        const ageSec = meta?.ageMs ? Math.round(meta.ageMs / 1000) : 0;
         const session = this.getSession();
         const rawRemoteJid = msg.key?.remoteJid;
 
@@ -643,7 +727,7 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
             '';
         const normalizedText = text.toLowerCase();
 
-        console.log(`[Chatbot] [CURARE] New message from ${senderJid} (raw: ${rawRemoteJid}) in ${remoteJid}: "${text}"`);
+        console.log(`[Chatbot] [CURARE] New message (type=${upsertType}, age=${ageSec}s, onlyReminder=${onlyAgendaReminder}) from ${senderJid} (raw: ${rawRemoteJid}) in ${remoteJid}: "${text}"`);
 
         const cleanText = normalizedText.trim().replace(/[.,!?;:]+$/, '');
 
@@ -711,6 +795,11 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
         }
         const isHumanPaused = Boolean(lastHumanTime && (Date.now() - lastHumanTime < 30 * 60 * 1000));
 
+        // Si es un mensaje 'append' (cola/offline) o antiguo (>5 min), solo aceptamos respuestas EXPLÍCITAS A/B de recordatorio.
+        if (onlyAgendaReminder && !isExplicitConfirm && !isExplicitCancel) {
+            return;
+        }
+
         // Si hay intervención humana activa, solo dejamos pasar respuestas EXPLÍCITAS A/B a recordatorios pendientes;
         // cualquier otro mensaje (hola, sí, no, preguntas) queda silenciado para no interrumpir al operador.
         if (isHumanPaused && !isExplicitConfirm && !isExplicitCancel) {
@@ -718,8 +807,8 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
             return;
         }
 
-        const effectiveConfirm = isHumanPaused ? isExplicitConfirm : isConfirm;
-        const effectiveCancel = isHumanPaused ? isExplicitCancel : isCancel;
+        const effectiveConfirm = (isHumanPaused || onlyAgendaReminder) ? isExplicitConfirm : isConfirm;
+        const effectiveCancel = (isHumanPaused || onlyAgendaReminder) ? isExplicitCancel : isCancel;
 
         // ─── PRIORIDAD 1: Sesiones de espera activas ─────
         let currentSession: any;
@@ -815,9 +904,9 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
             }
         }
 
-        // Si había intervención humana activa y no aplicó a ningún recordatorio pendiente, detenemos aquí para no activar intents generales
-        if (isHumanPaused) {
-            console.log(`[Chatbot] [CURARE] Intervención humana activa para ${remoteJid} sin recordatorio pendiente coincidente. Omitiendo intents generales.`);
+        // Si era solo para recordatorio ('append' o antiguo >5 min) o había intervención humana activa sin coincidencia, no activar intents generales
+        if (onlyAgendaReminder || isHumanPaused) {
+            console.log(`[Chatbot] [CURARE] Omitiendo intents generales para ${remoteJid} (onlyAgendaReminder=${onlyAgendaReminder}, isHumanPaused=${isHumanPaused}).`);
             return;
         }
 
@@ -1432,18 +1521,22 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
 
     async disconnect() {
         const session = this.getSession();
-        if (session.sock) {
-            session.intentionalDisconnect = true;
-            session.sock.end(undefined);
-            session.status = 'disconnected';
-            session.qrCode = null;
-            session.initializationStartTime = null;
+        session.intentionalDisconnect = true;
+        session.reconnectAttempts = 0;
 
-            if (session.initializationTimeout) {
-                clearTimeout(session.initializationTimeout);
-                session.initializationTimeout = null;
-            }
+        if (session.initializationTimeout) {
+            clearTimeout(session.initializationTimeout);
+            session.initializationTimeout = null;
         }
+        if (session.reconnectTimeout) {
+            clearTimeout(session.reconnectTimeout);
+            session.reconnectTimeout = null;
+        }
+
+        this.cleanupSocket(session);
+        session.status = 'disconnected';
+        session.qrCode = null;
+        session.initializationStartTime = null;
     }
 
     async resetSession() {
