@@ -296,6 +296,28 @@ export class PacientesService {
         return paciente || null;
     }
 
+    async findAllByCelular(celular: string): Promise<Paciente[]> {
+        const cleanCelular = (celular || '').replace(/[^0-9]/g, '');
+        if (!cleanCelular || cleanCelular.length < 7) return [];
+
+        try {
+            const qb = this.pacientesRepository.createQueryBuilder('p')
+                .where("REGEXP_REPLACE(COALESCE(p.celular, ''), '[^0-9]', '', 'g') = :cleanCelular", { cleanCelular })
+                .orWhere("REGEXP_REPLACE(COALESCE(p.telefono, ''), '[^0-9]', '', 'g') = :cleanCelular", { cleanCelular });
+
+            if (cleanCelular.length >= 8) {
+                const last8 = cleanCelular.slice(-8);
+                qb.orWhere("(LENGTH(REGEXP_REPLACE(COALESCE(p.celular, ''), '[^0-9]', '', 'g')) >= 8 AND RIGHT(REGEXP_REPLACE(COALESCE(p.celular, ''), '[^0-9]', '', 'g'), 8) = :last8)", { last8 })
+                  .orWhere("(LENGTH(REGEXP_REPLACE(COALESCE(p.telefono, ''), '[^0-9]', '', 'g')) >= 8 AND RIGHT(REGEXP_REPLACE(COALESCE(p.telefono, ''), '[^0-9]', '', 'g'), 8) = :last8)", { last8 });
+            }
+
+            return await qb.orderBy('p.id', 'ASC').getMany();
+        } catch (e) {
+            console.error('Error in findAllByCelular:', e);
+            return [];
+        }
+    }
+
     async findPendientes(tab: 'agendados' | 'no_agendados', doctorId?: number, especialidadId?: number) {
         const today = new Date().toISOString().split('T')[0];
 

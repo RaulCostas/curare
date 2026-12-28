@@ -830,31 +830,34 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
         if (!currentSession && (effectiveConfirm || effectiveCancel)) {
             console.log(`[Chatbot] [CURARE] Buscando cita pendiente con recordatorio en BD para remitente: ${senderJid}, teléfono: ${cleanPhonePart || phone}...`);
             try {
-                let paciente: any = null;
+                let pacientes: any[] = [];
                 if (cleanPhonePart && cleanPhonePart.length >= 7) {
-                    paciente = await this.pacientesService.findByCelular(cleanPhonePart);
-                    if (!paciente && last8Digits) {
-                        paciente = await this.pacientesService.findByCelular(last8Digits);
-                    }
+                    pacientes = await this.pacientesService.findAllByCelular(cleanPhonePart);
+                }
+                if (pacientes.length === 0 && last8Digits && last8Digits.length >= 7) {
+                    pacientes = await this.pacientesService.findAllByCelular(last8Digits);
                 }
 
-                if (paciente) {
-                    const citaPendiente = await this.agendaService.findLatestPendingByPaciente(paciente.id);
+                if (pacientes.length > 0) {
+                    const pacienteIds = pacientes.map((p: any) => p.id);
+                    const citaPendiente = await this.agendaService.findLatestPendingByPacienteIds(pacienteIds);
                     if (citaPendiente) {
-                        console.log(`[Chatbot] [CURARE] Cita pendiente con recordatorio encontrada en BD (#${citaPendiente.id}) para paciente ${paciente.nombre} ${paciente.paterno || ''}`);
+                        const pacCita = citaPendiente.paciente || pacientes.find((p: any) => p.id === citaPendiente.pacienteId);
+                        console.log(`[Chatbot] [CURARE] Cita pendiente con recordatorio encontrada en BD (#${citaPendiente.id}) para paciente ${pacCita?.nombre || ''} ${pacCita?.paterno || ''} (ID #${citaPendiente.pacienteId}, coincidencias teléfono: ${pacienteIds.join(',')})`);
                         currentSession = {
                             type: 'waiting_agenda_response',
                             timestamp: citaPendiente.fechaRecordatorioEnviado ? new Date(citaPendiente.fechaRecordatorioEnviado).getTime() : Date.now(),
                             citaId: citaPendiente.id,
                         };
                     } else if (effectiveConfirm) {
-                        const citaConfirmada = await this.agendaService.findLatestConfirmedByPaciente(paciente.id);
+                        const citaConfirmada = await this.agendaService.findLatestConfirmedByPacienteIds(pacienteIds);
                         if (citaConfirmada) {
-                            console.log(`[Chatbot] [CURARE] El paciente ${paciente.nombre} ya tenía la cita #${citaConfirmada.id} confirmada.`);
+                            const pacCita = citaConfirmada.paciente || pacientes.find((p: any) => p.id === citaConfirmada.pacienteId);
+                            console.log(`[Chatbot] [CURARE] El paciente ${pacCita?.nombre || ''} (ID #${citaConfirmada.pacienteId}) ya tenía la cita #${citaConfirmada.id} confirmada.`);
                             await this.sendMessage(remoteJid, 'Su cita ya se encuentra confirmada. ¡Muchas gracias, le esperamos! 😊');
                             return;
                         }
-                        console.log(`[Chatbot] [CURARE] Paciente ${paciente.nombre} (ID #${paciente.id}) respondió confirmación pero no tiene cita pendiente con recordatorio reciente (últimas 48h).`);
+                        console.log(`[Chatbot] [CURARE] Pacientes [${pacientes.map((p: any) => `${p.nombre}#${p.id}`).join(', ')}] respondieron confirmación pero ninguno tiene cita pendiente con recordatorio reciente (últimas 48h).`);
                     }
                 } else {
                     console.log(`[Chatbot] [CURARE] No se encontró paciente en BD para teléfono "${cleanPhonePart || phone}" (raw: ${rawRemoteJid}).`);
