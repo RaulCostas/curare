@@ -38,6 +38,11 @@ const PedidosList: React.FC = () => {
     const [isPagoFormOpen, setIsPagoFormOpen] = useState(false);
     const [selectedPagoPedidoId, setSelectedPagoPedidoId] = useState<number | null>(null);
 
+    // Modal state for changing Pedido status (works even if Pagado === true)
+    const [estadoModalPedido, setEstadoModalPedido] = useState<Pedidos | null>(null);
+    const [nuevoEstado, setNuevoEstado] = useState<'Pendiente' | 'Recibido' | 'Cancelado'>('Pendiente');
+    const [savingEstado, setSavingEstado] = useState(false);
+
     const manualSections: ManualSection[] = [
         {
             title: 'Pedidos e Inventario',
@@ -45,7 +50,7 @@ const PedidosList: React.FC = () => {
         },
         {
             title: 'Estados del Pedido',
-            content: '• Pendiente: Pedido solicitado al proveedor. No suma inventario.\n• Recibido: Productos recibidos y verificados. Suma stock real al inventario.\n• Cancelado: Orden cancelada sin efecto.'
+            content: '• Pendiente: Pedido solicitado al proveedor. No suma inventario.\n• Recibido: Productos recibidos y verificados. Suma stock real al inventario.\n• Cancelado: Orden cancelada sin efecto.\n\nPuede cambiar el estado en cualquier momento (incluso en pedidos ya pagados) haciendo clic en la etiqueta de Estado Pedido o en el botón "Cambiar Estado".'
         },
         {
             title: 'Pagos y Liquidación',
@@ -78,6 +83,55 @@ const PedidosList: React.FC = () => {
     const handlePagar = (id: number) => {
         setSelectedPagoPedidoId(id);
         setIsPagoFormOpen(true);
+    };
+
+    const handleOpenEstadoModal = (pedido: Pedidos) => {
+        const current = (pedido.estado || 'Pendiente').toLowerCase();
+        const normalized: 'Pendiente' | 'Recibido' | 'Cancelado' =
+            current === 'recibido' ? 'Recibido' : current === 'cancelado' ? 'Cancelado' : 'Pendiente';
+        setEstadoModalPedido(pedido);
+        setNuevoEstado(normalized);
+    };
+
+    const handleSaveEstado = async () => {
+        if (!estadoModalPedido) return;
+        const currentEstado = (estadoModalPedido.estado || 'Pendiente').toLowerCase();
+        if (currentEstado === nuevoEstado.toLowerCase()) {
+            setEstadoModalPedido(null);
+            return;
+        }
+
+        setSavingEstado(true);
+        try {
+            await api.patch(`/pedidos/${estadoModalPedido.id}/estado`, { estado: nuevoEstado });
+            await fetchPedidos();
+            const pedidoCerrado = estadoModalPedido;
+            setEstadoModalPedido(null);
+
+            const stockMsg =
+                nuevoEstado === 'Recibido'
+                    ? 'El estado cambió a RECIBIDO y el stock fue sumado al inventario.'
+                    : currentEstado === 'recibido'
+                    ? `El estado cambió a ${nuevoEstado.toUpperCase()} y se revirtió el stock del inventario.`
+                    : `El estado del pedido #${pedidoCerrado.id} cambió a ${nuevoEstado.toUpperCase()}.`;
+
+            Swal.fire({
+                icon: 'success',
+                title: 'Estado actualizado',
+                text: stockMsg,
+                showConfirmButton: false,
+                timer: 2000
+            });
+        } catch (error) {
+            console.error('Error updating pedido estado:', error);
+            Swal.fire({
+                icon: 'error',
+                title: 'Error',
+                text: 'No se pudo actualizar el estado del pedido.'
+            });
+        } finally {
+            setSavingEstado(false);
+        }
     };
 
     const handleDelete = async (id: number) => {
@@ -593,15 +647,23 @@ const PedidosList: React.FC = () => {
                                     <td className="p-3 text-gray-800 dark:text-gray-300">{formatNumberBs(pedido.Descuento)}</td>
                                     <td className="p-3 text-gray-900 dark:text-white font-bold">{formatNumberBs(pedido.Total)}</td>
                                     <td className="p-3">
-                                        <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                                            pedEstado === 'recibido'
-                                                ? 'bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-300'
-                                                : pedEstado === 'cancelado'
-                                                ? 'bg-red-100 text-red-800 dark:bg-red-900/60 dark:text-red-300'
-                                                : 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300'
-                                        }`}>
-                                            {(pedido.estado || 'Pendiente').toUpperCase()}
-                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleOpenEstadoModal(pedido)}
+                                            title="Clic para cambiar el estado del pedido"
+                                            className={`px-2.5 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all hover:opacity-85 hover:scale-105 ${
+                                                pedEstado === 'recibido'
+                                                    ? 'bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-300'
+                                                    : pedEstado === 'cancelado'
+                                                    ? 'bg-red-100 text-red-800 dark:bg-red-900/60 dark:text-red-300'
+                                                    : 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300'
+                                            }`}
+                                        >
+                                            <span>{(pedido.estado || 'Pendiente').toUpperCase()}</span>
+                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5 opacity-75" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                                                <path strokeLinecap="round" strokeLinejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                                            </svg>
+                                        </button>
                                     </td>
                                     <td className="p-3">
                                         <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${pedido.Pagado ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300' : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'}`}>
@@ -620,6 +682,19 @@ const PedidosList: React.FC = () => {
                                             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
                                                 <circle cx="12" cy="12" r="3"></circle>
+                                            </svg>
+                                        </button>
+
+                                        <button
+                                            onClick={() => handleOpenEstadoModal(pedido)}
+                                            className="p-2 bg-teal-600 text-white rounded-lg hover:bg-teal-700 shadow-md transition-all transform hover:-translate-y-0.5 flex items-center justify-center"
+                                            title="Cambiar Estado del Pedido"
+                                        >
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                <path d="M17 1l4 4-4 4"></path>
+                                                <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+                                                <path d="M7 23l-4-4 4-4"></path>
+                                                <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
                                             </svg>
                                         </button>
 
@@ -735,6 +810,151 @@ const PedidosList: React.FC = () => {
                 pedidos={pedidos}
                 mode={modalMode}
             />
+
+            {/* Modal Cambiar Estado de Pedido */}
+            {estadoModalPedido && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+                    <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md border border-gray-200 dark:border-gray-700 overflow-hidden">
+                        {/* Header */}
+                        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50">
+                            <div className="flex items-center gap-3">
+                                <div className="p-2 bg-teal-100 dark:bg-teal-900/50 text-teal-600 dark:text-teal-400 rounded-xl">
+                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                                    </svg>
+                                </div>
+                                <div>
+                                    <h3 className="text-lg font-bold text-gray-800 dark:text-white">
+                                        Cambiar Estado del Pedido
+                                    </h3>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                                        {estadoModalPedido.proveedor?.proveedor || 'Proveedor'} • {formatDate(estadoModalPedido.fecha)}
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => !savingEstado && setEstadoModalPedido(null)}
+                                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors p-1"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                    <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+                                </svg>
+                            </button>
+                        </div>
+
+                        {/* Body */}
+                        <div className="p-6 space-y-4">
+                            <div className="flex items-center justify-between text-sm bg-gray-50 dark:bg-gray-700/50 rounded-xl px-4 py-3 border border-gray-200 dark:border-gray-600">
+                                <div>
+                                    <span className="text-gray-500 dark:text-gray-400 block text-xs">Total del Pedido</span>
+                                    <span className="font-bold text-gray-900 dark:text-white">Bs {formatNumberBs(estadoModalPedido.Total)}</span>
+                                </div>
+                                <div className="text-right">
+                                    <span className="text-gray-500 dark:text-gray-400 block text-xs">Estado Pago</span>
+                                    <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${estadoModalPedido.Pagado ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300' : 'bg-slate-200 text-slate-700 dark:bg-slate-600 dark:text-slate-200'}`}>
+                                        {estadoModalPedido.Pagado ? 'PAGADO' : 'PENDIENTE'}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div className="space-y-2.5">
+                                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
+                                    Seleccione el nuevo estado:
+                                </label>
+                                {([
+                                    {
+                                        value: 'Pendiente',
+                                        label: 'Pendiente',
+                                        desc: 'Pedido en espera de entrega. No suma stock al inventario.',
+                                        activeClass: 'border-amber-500 bg-amber-50 dark:bg-amber-900/30',
+                                        dotClass: 'bg-amber-500'
+                                    },
+                                    {
+                                        value: 'Recibido',
+                                        label: 'Recibido',
+                                        desc: 'Productos recibidos en clínica. Suma stock al inventario.',
+                                        activeClass: 'border-green-500 bg-green-50 dark:bg-green-900/30',
+                                        dotClass: 'bg-green-500'
+                                    },
+                                    {
+                                        value: 'Cancelado',
+                                        label: 'Cancelado',
+                                        desc: 'Pedido cancelado. Sin ingreso al inventario.',
+                                        activeClass: 'border-red-500 bg-red-50 dark:bg-red-900/30',
+                                        dotClass: 'bg-red-500'
+                                    }
+                                ] as const).map((opt) => {
+                                    const selected = nuevoEstado === opt.value;
+                                    return (
+                                        <button
+                                            key={opt.value}
+                                            type="button"
+                                            onClick={() => setNuevoEstado(opt.value)}
+                                            className={`w-full text-left p-3 rounded-xl border-2 transition-all flex items-start gap-3 ${
+                                                selected
+                                                    ? opt.activeClass
+                                                    : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500 bg-white dark:bg-gray-700/40'
+                                            }`}
+                                        >
+                                            <span className={`mt-1 w-3 h-3 rounded-full shrink-0 ${opt.dotClass}`} />
+                                            <div>
+                                                <div className="font-bold text-sm text-gray-900 dark:text-white">{opt.label}</div>
+                                                <div className="text-xs text-gray-500 dark:text-gray-400">{opt.desc}</div>
+                                            </div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Stock impact notice */}
+                            {(estadoModalPedido.estado || 'Pendiente').toLowerCase() !== 'recibido' && nuevoEstado === 'Recibido' && (
+                                <div className="p-3 rounded-xl bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800 text-xs text-green-800 dark:text-green-300 flex items-start gap-2">
+                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
+                                        <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+                                    </svg>
+                                    <span>Al guardar como <strong>RECIBIDO</strong>, las cantidades de este pedido se sumarán automáticamente al inventario.</span>
+                                </div>
+                            )}
+
+                            {(estadoModalPedido.estado || 'Pendiente').toLowerCase() === 'recibido' && nuevoEstado !== 'Recibido' && (
+                                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
+                                        <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+                                    </svg>
+                                    <span>Al cambiar de <strong>RECIBIDO</strong> a <strong>{nuevoEstado.toUpperCase()}</strong>, se revertirá el stock ingresado por este pedido en el inventario.</span>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Footer */}
+                        <div className="flex justify-end gap-3 px-6 py-4 bg-gray-50 dark:bg-gray-900/50 border-t border-gray-200 dark:border-gray-700">
+                            <button
+                                type="button"
+                                disabled={savingEstado}
+                                onClick={() => setEstadoModalPedido(null)}
+                                className="px-4 py-2 rounded-xl bg-gray-500 hover:bg-gray-600 text-white font-semibold text-sm flex items-center gap-2 shadow-sm transition-all transform hover:-translate-y-0.5 disabled:opacity-50"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                                    <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+                                </svg>
+                                Cancelar
+                            </button>
+                            <button
+                                type="button"
+                                disabled={savingEstado || (estadoModalPedido.estado || 'Pendiente').toLowerCase() === nuevoEstado.toLowerCase()}
+                                onClick={handleSaveEstado}
+                                className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm flex items-center gap-2 shadow-md transition-all transform hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                                    <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                                </svg>
+                                {savingEstado ? 'Guardando...' : 'Guardar Estado'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { Pedidos } from './entities/pedidos.entity';
@@ -243,6 +243,102 @@ export class PedidosService {
         }
         pedido.Pagado = status;
         return this.pedidosRepository.save(pedido);
+    }
+
+    async updateEstado(id: number, estado: string) {
+        const estadoMap: Record<string, string> = {
+            pendiente: 'Pendiente',
+            recibido: 'Recibido',
+            cancelado: 'Cancelado',
+        };
+        const normalizedEstado = estadoMap[(estado || '').trim().toLowerCase()];
+        if (!normalizedEstado) {
+            throw new BadRequestException(
+                `Estado inválido: "${estado}". Debe ser Pendiente, Recibido o Cancelado.`
+            );
+        }
+
+        const queryRunner = this.dataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+
+        try {
+            const existingPedido = await queryRunner.manager.findOne(Pedidos, {
+                where: { id },
+                relations: ['detalles'],
+            });
+
+            if (!existingPedido) {
+                throw new NotFoundException(`Pedido with ID ${id} not found`);
+            }
+
+            const oldEstado = existingPedido.estado || 'Pendiente';
+            const wasReceived = oldEstado.toLowerCase() === 'recibido';
+            const isNowReceived = normalizedEstado.toLowerCase() === 'recibido';
+
+            if (oldEstado.toLowerCase() === normalizedEstado.toLowerCase()) {
+                await queryRunner.rollbackTransaction();
+                return this.findOne(id);
+            }
+
+            // Transitioning FROM non-Recibido TO Recibido -> Add stock & set cantidad_restante
+            if (!wasReceived && isNowReceived) {
+                for (const detalle of existingPedido.detalles || []) {
+                    await queryRunner.manager.update(
+                        PedidosDetalle,
+                        { id: detalle.id },
+                        { cantidad_restante: detalle.cantidad }
+                    );
+
+                    const inventario = await queryRunner.manager.findOne(Inventario, {
+                        where: { id: detalle.idinventario },
+                    });
+
+                    if (!inventario) {
+                        throw new NotFoundException(`Inventario with ID ${detalle.idinventario} not found`);
+                    }
+
+                    inventario.cantidad_existente = Number(inventario.cantidad_existente) + Number(detalle.cantidad);
+                    await queryRunner.manager.save(Inventario, inventario);
+                }
+            }
+
+            // Transitioning FROM Recibido TO non-Recibido -> Revert stock & reset cantidad_restante
+            if (wasReceived && !isNowReceived) {
+                for (const detalle of existingPedido.detalles || []) {
+                    await queryRunner.manager.update(
+                        PedidosDetalle,
+                        { id: detalle.id },
+                        { cantidad_restante: 0 }
+                    );
+
+                    const inventario = await queryRunner.manager.findOne(Inventario, {
+                        where: { id: detalle.idinventario },
+                    });
+
+                    if (inventario) {
+                        inventario.cantidad_existente = Math.max(
+                            0,
+                            Number(inventario.cantidad_existente) - Number(detalle.cantidad)
+                        );
+                        await queryRunner.manager.save(Inventario, inventario);
+                    }
+                }
+            }
+
+            await queryRunner.manager.update(Pedidos, { id }, { estado: normalizedEstado });
+
+            await queryRunner.commitTransaction();
+            return this.findOne(id);
+        } catch (err) {
+            if (queryRunner.isTransactionActive) {
+                await queryRunner.rollbackTransaction();
+            }
+            console.error('Error updating pedido estado:', err);
+            throw err;
+        } finally {
+            await queryRunner.release();
+        }
     }
 
     async resetAllPayments() {

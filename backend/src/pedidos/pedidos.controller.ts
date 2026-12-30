@@ -43,6 +43,11 @@ export class PedidosController {
         return this.pedidosService.updatePaymentStatus(+id, pagado);
     }
 
+    @Patch(':id/estado')
+    updateEstado(@Param('id') id: string, @Body('estado') estado: string) {
+        return this.pedidosService.updateEstado(+id, estado);
+    }
+
     @Get('admin/reset-payments')
     resetPayments() {
         return this.pedidosService.resetAllPayments();
