@@ -368,6 +368,24 @@ const PresupuestoForm: React.FC<PresupuestoFormProps> = ({
         return detalles.reduce((sum, item) => sum + (item.posible ? 0 : item.total), 0);
     };
 
+    const previewSubTotal = (() => {
+        const arancel = aranceles.find(a => a.id === Number(selectedArancelId));
+        const parsedCustom = parseFloat(String(customPrecioUnitario).replace(',', '.'));
+        const precio = customPrecioUnitario !== '' && !isNaN(parsedCustom)
+            ? parsedCustom
+            : arancel
+                ? (precioType === 'precio1' ? Number(arancel.precio1 || 0) : Number(arancel.precio2 || 0))
+                : 0;
+        if (!precio) return 0;
+
+        const cantNum = cantidad === '' ? 0 : Math.max(0, Number(cantidad) || 0);
+        const parsedDesc = parseFloat(String(descuento).replace(',', '.'));
+        const descNum = isNaN(parsedDesc) ? 0 : Math.max(0, Math.min(100, parsedDesc));
+
+        const bruto = precio * cantNum;
+        return Math.max(0, bruto - (bruto * descNum) / 100);
+    })();
+
     const handleSubmit = async () => {
         if (!paciente) return;
 
@@ -673,10 +691,10 @@ const PresupuestoForm: React.FC<PresupuestoFormProps> = ({
                             </div>
                         </div>
 
-                        {/* Fila única: Pieza | Cantidad | Descuento | Posible */}
+                        {/* Fila única: Pieza | Cantidad | Descuento | Sub Total | Posible */}
                         <div className="md:col-span-3 flex flex-wrap md:flex-nowrap items-end gap-3">
                             {/* Elemento(s) Dental(es) */}
-                            <div className="w-96">
+                            <div className="flex-1 min-w-[200px]">
                                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Elemento(s) Dental(es)</label>
                                 <div className="relative">
                                     <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -736,6 +754,23 @@ const PresupuestoForm: React.FC<PresupuestoFormProps> = ({
                                         onChange={(e) => setDescuento(e.target.value as any)}
                                         placeholder="0"
                                         className="w-full pl-10 pr-2 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 transition-colors"
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Sub Total (Solo lectura) */}
+                            <div className="w-40">
+                                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Sub Total</label>
+                                <div className="relative">
+                                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                        <span className="text-gray-500 dark:text-gray-400 font-bold text-xs">Bs.</span>
+                                    </div>
+                                    <input
+                                        type="text"
+                                        readOnly
+                                        value={formatCurrency(previewSubTotal)}
+                                        tabIndex={-1}
+                                        className="w-full pl-9 pr-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-gray-100 dark:bg-gray-900/70 text-gray-800 dark:text-blue-300 font-bold text-right cursor-default focus:outline-none"
                                     />
                                 </div>
                             </div>
